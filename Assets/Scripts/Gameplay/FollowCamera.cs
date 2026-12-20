@@ -37,7 +37,7 @@ namespace JetSkiRivals.Gameplay
             }
             // más velocidad = campo de visión más abierto; a toda velocidad la cámara vibra un poco y un aterrizaje fuerte la sacude (SkiFx.CamKick)
             float sp = ps != null ? Mathf.Clamp01(ps.SpeedKmh / 100f) : 0f;
-            if (cam) { fov = Mathf.Lerp(fov, (turbo ? 72f : 62f) + (Settings.CamFx ? sp * 7f : 0f), 1f - Exp(4f)); cam.fieldOfView = fov; }
+            if (cam) { fov = Mathf.Lerp(fov, (turbo ? 72f : 62f) + Settings.FovOffset + (Settings.CamFx ? sp * 7f : 0f), 1f - Exp(4f)); cam.fieldOfView = fov; }
             float amp = Settings.CamFx ? Mathf.Max(SkiFx.CamKick, Mathf.Max(0f, sp - .7f) * .35f * (turbo ? 1.4f : 1f)) : 0f; SkiFx.CamKick = Mathf.MoveTowards(SkiFx.CamKick, 0f, Time.deltaTime * 2.6f);
             if (amp > .005f)
             {

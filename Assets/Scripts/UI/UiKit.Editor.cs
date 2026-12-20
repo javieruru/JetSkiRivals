@@ -103,12 +103,40 @@ namespace JetSkiRivals.UI
             if (Event.current.type != EventType.Repaint) return; Init(); if (tDisc == null) tDisc = Round(A(1, 1, 1, 1), A(1, 1, 1, 1), A(1, 1, 1, 0), 0f, false, 64, 32f);
             var old = GUI.color; GUI.color = col; GUI.DrawTexture(new Rect(c.x - radius, c.y - radius, radius * 2, radius * 2), tDisc); GUI.color = old;
         }
-        public static void PadVisual(Rect r, string label, bool pressed, Color tint)
+        /// <summary>Botón táctil. «k» multiplica la opacidad (1 = aspecto de siempre; viene de Ajustes → TRANSPARENCIA).</summary>
+        public static void PadVisual(Rect r, string label, bool pressed, Color tint, float k = 1f)
         {
             if (Event.current.type != EventType.Repaint) return; Init(); var old = GUI.color;
-            GUI.color = new Color(1, 1, 1, pressed ? .95f : .62f); sPill.Draw(r, GUIContent.none, false, false, false, false);
-            GUI.color = new Color(tint.r, tint.g, tint.b, pressed ? .92f : .42f); sBar.Draw(new Rect(r.x + 6, r.y + 6, r.width - 12, r.height - 12), GUIContent.none, false, false, false, false); GUI.color = old;
-            Label(r, label, Mathf.Clamp((int)(r.height * .2f), 15, 30), White, TextAnchor.MiddleCenter, true, false, true);
+            GUI.color = new Color(1, 1, 1, Mathf.Clamp01((pressed ? .95f : .62f) * k)); sPill.Draw(r, GUIContent.none, false, false, false, false);
+            GUI.color = new Color(tint.r, tint.g, tint.b, Mathf.Clamp01((pressed ? .92f : .42f) * k)); sBar.Draw(new Rect(r.x + 6, r.y + 6, r.width - 12, r.height - 12), GUIContent.none, false, false, false, false); GUI.color = old;
+            Label(r, label, Mathf.Clamp((int)(r.height * .2f), 15, 30), new Color(1, 1, 1, Mathf.Clamp01(.35f + k * .65f)), TextAnchor.MiddleCenter, true, false, true);
+        }
+
+        // ---------- puntero (ratón o dedo) leído directo del sistema de entrada: sirve igual en PC y en el celular ----------
+        /// <summary>Posición del puntero en coordenadas de la interfaz (alto 720 si la pantalla lo permite), si está apretado y si recién se apretó.</summary>
+        public static Vector2 PointerGui(out bool down, out bool began)
+        {
+            var p = UnityEngine.InputSystem.Pointer.current; down = began = false; if (p == null) return new Vector2(-9999, -9999);
+            float sc = Mathf.Max(1f, Screen.height / 720f); Vector2 px = p.position.ReadValue(); down = p.press.isPressed; began = p.press.wasPressedThisFrame;
+            return new Vector2(px.x / sc, (Screen.height - px.y) / sc);
+        }
+        static int sliderActive;
+        /// <summary>Deslizador horizontal: se arrastra con el dedo o el ratón. Devuelve el valor entre «min» y «max»; «text» va escrito dentro de la barra.</summary>
+        public static float Slider(Rect r, float v, float min, float max, string text = null)
+        {
+            Init(); int id = 1000 + (int)(r.x * 13f + r.y * 17f + r.width * 5f); float t = Mathf.InverseLerp(min, max, v);
+            var g = PointerGui(out bool down, out bool began); float kw = 30f;
+            if (began && r.Contains(g) && !EditorOpen) sliderActive = id;
+            if (sliderActive == id) { if (!down) sliderActive = 0; else { t = Mathf.Clamp01((g.x - r.x - kw / 2f) / Mathf.Max(1f, r.width - kw)); v = Mathf.Lerp(min, max, t); } }
+            if (Event.current.type == EventType.Repaint)
+            {
+                var track = new Rect(r.x, r.y + r.height / 2f - 13f, r.width, 26f); sPill.Draw(track, GUIContent.none, false, false, false, false);
+                float fx = r.x + kw / 2f + (r.width - kw) * t; var fill = new Rect(track.x + 3, track.y + 3, Mathf.Max(8f, fx - track.x - 3), track.height - 6);
+                var old = GUI.color; GUI.color = new Color(Cyan.r, Cyan.g, Cyan.b, .75f); sBar.Draw(fill, GUIContent.none, false, false, false, false);
+                GUI.color = sliderActive == id ? Orange : White; sBar.Draw(new Rect(fx - kw / 2f, r.y + 4, kw, r.height - 8), GUIContent.none, false, false, false, false); GUI.color = old;
+            }
+            if (text != null) Label(new Rect(r.x, r.y, r.width, r.height), text, 16, White, TextAnchor.MiddleCenter, true, false, true);
+            return v;
         }
     }
 }

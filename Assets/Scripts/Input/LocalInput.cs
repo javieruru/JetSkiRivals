@@ -10,6 +10,7 @@ namespace JetSkiRivals.Inputs
     public static class LocalInput
     {
         public enum Btn { Turbo, Brake, Gas, Left, Right, Item, Back, Reset }
+        public const int BtnCount = 8;
         public static readonly string[] SchemeNames = { "CLÁSICO", "FLECHAS", "INCLINAR", "JOYSTICK", "MITADES" };
         public static readonly string[] SchemeInfo =
         {
@@ -53,7 +54,10 @@ namespace JetSkiRivals.Inputs
         static float U => Screen.height / 720f;
         static float RW => Screen.width / U;                        // ancho «virtual» (alto = 720)
 
-        public static bool Has(Btn b, int sch)
+        /// <summary>¿Hay ese botón en el sistema «sch»? Cuenta el diseño propio del jugador (Ajustes → PERSONALIZAR BOTONES) si lo hay.</summary>
+        public static bool Has(Btn b, int sch) => TouchLayout.Enabled(b, sch);
+        /// <summary>Botones que trae cada sistema de fábrica.</summary>
+        public static bool DefaultHas(Btn b, int sch)
         {
             switch (b)
             {
@@ -66,7 +70,9 @@ namespace JetSkiRivals.Inputs
         public static bool Has(Btn b) => Has(b, Scheme);
 
         /// <summary>Rectángulo del botón para el esquema «sch» en una pantalla de alto 720·u y ancho virtual «rw» (la vista previa de Ajustes usa u=1, rw=1280).</summary>
-        public static Rect Layout(Btn b, int sch, float u, float rw)
+        public static Rect Layout(Btn b, int sch, float u, float rw) => TouchLayout.TryRect(b, sch, u, rw, out var cr) ? cr : DefaultLayout(b, sch, u, rw);
+        /// <summary>Posición de fábrica del botón.</summary>
+        public static Rect DefaultLayout(Btn b, int sch, float u, float rw)
         {
             Rect Rl(float x, float y, float w, float h) => new Rect(x * u, y * u, w * u, h * u);
             Rect Rr(float fromRight, float y, float w, float h) => new Rect((rw - fromRight - w) * u, y * u, w * u, h * u);
@@ -137,6 +143,31 @@ namespace JetSkiRivals.Inputs
             simOn = false; ForceTouch = oldForce; Scheme = oldScheme; ResetTouch();
         }
 
+        /// <summary>Prueba automática (-padtest): agrega un botón GAS e IZQ a CLÁSICO (sin guardar) y comprueba que el juego los entiende; después vuelve al diseño de fábrica.</summary>
+        public static void PadSelfTest()
+        {
+            bool oldForce = ForceTouch; int oldScheme = Scheme; ForceTouch = true; simOn = true; float H = Screen.height;
+            Pt At(int id, float gx, float gy, bool began) => new Pt { id = id, gui = new Vector2(gx, gy), raw = new Vector2(gx, H - gy), began = began };
+            Pt On(int id, Btn b, bool began) { var r = Layout(b, 0); return At(id, r.center.x, r.center.y, began); }
+            string Run(params Pt[] frame) { simPts.Clear(); simPts.AddRange(frame); JetSkiController.Cmd c = default; pendingUse = false; ReadTouch(ref c); c.throttle = Mathf.Clamp(c.throttle, -1, 1); c.steer = Mathf.Clamp(c.steer, -1, 1); return $"steer={c.steer:0.00} gas={c.throttle:0.00} turbo={(c.turbo ? 1 : 0)}"; }
+            void P(string what, string r) => Debug.Log($"[JSR] PADTEST {what} -> {r}");
+            Scheme = 0; ResetTouch();
+            P("CLÁSICO de fábrica: tiene GAS=" + Has(Btn.Gas, 0) + " · sin tocar", Run());
+            var it = TouchLayout.Snapshot(0);
+            it[(int)Btn.Gas].on = true; it[(int)Btn.Gas].cx = .74f; it[(int)Btn.Gas].cy = .62f; it[(int)Btn.Gas].w = it[(int)Btn.Gas].h = 150f;
+            it[(int)Btn.Left].on = true; it[(int)Btn.Left].cx = .10f; it[(int)Btn.Left].cy = .86f; it[(int)Btn.Left].w = 130f; it[(int)Btn.Left].h = 130f;
+            it[(int)Btn.Turbo].cx = .30f; it[(int)Btn.Turbo].cy = .50f;   // TURBO mudado de lugar
+            TouchLayout.SetTemp(0, it);
+            P("con GAS agregado: tiene GAS=" + Has(Btn.Gas, 0) + " · sin tocar (ya no acelera solo)", Run());
+            P("dedo en GAS (nuevo lugar)", Run(On(1, Btn.Gas, true))); Run();
+            P("dedo en IZQ agregado", Run(On(1, Btn.Left, true))); Run();
+            P("dedo en TURBO (lugar nuevo)", Run(On(1, Btn.Turbo, true))); Run();
+            var old = Layout(Btn.Turbo, 0); P("TURBO ahora en x=" + (old.center.x / Screen.width).ToString("0.00") + " y=" + (old.center.y / Screen.height).ToString("0.00"), "");
+            TouchLayout.SetTemp(0, null);
+            P("de vuelta al diseño de fábrica: tiene GAS=" + Has(Btn.Gas, 0) + " · sin tocar (acelera solo)", Run());
+            simOn = false; ForceTouch = oldForce; Scheme = oldScheme; ResetTouch();
+        }
+
         static void Gather()
         {
             pts.Clear(); if (simOn) { pts.AddRange(simPts); return; } var ts = Touchscreen.current;
@@ -157,15 +188,15 @@ namespace JetSkiRivals.Inputs
             var k = Keyboard.current; var g = Gamepad.current;
             if (k != null)
             {
-                c.throttle = (k.wKey.isPressed || k.upArrowKey.isPressed ? 1 : 0) - (k.sKey.isPressed || k.downArrowKey.isPressed ? 1 : 0);
-                c.steer = (k.dKey.isPressed || k.rightArrowKey.isPressed ? 1 : 0) - (k.aKey.isPressed || k.leftArrowKey.isPressed ? 1 : 0);
-                c.turbo = k.leftShiftKey.isPressed;
-                if (k.spaceKey.wasPressedThisFrame || k.eKey.wasPressedThisFrame) pendingUse = true;   // usar el objeto (modo power-ups)
-                if (k.rKey.wasPressedThisFrame) pendingReset = true;   // volver a la pista
+                c.throttle = (KeyBinds.Held(Btn.Gas) ? 1 : 0) - (KeyBinds.Held(Btn.Brake) ? 1 : 0);
+                c.steer = (KeyBinds.Held(Btn.Right) ? 1 : 0) - (KeyBinds.Held(Btn.Left) ? 1 : 0);
+                c.turbo = KeyBinds.Held(Btn.Turbo);
+                if (KeyBinds.Pressed(Btn.Item)) pendingUse = true;   // usar el objeto (modo power-ups)
+                if (KeyBinds.Pressed(Btn.Reset)) pendingReset = true;   // volver a la pista
             }
             if (g != null) { c.throttle += g.rightTrigger.ReadValue() - g.leftTrigger.ReadValue(); c.steer += g.leftStick.x.ReadValue(); c.turbo |= g.buttonSouth.isPressed; if (g.buttonWest.wasPressedThisFrame || g.rightShoulder.wasPressedThisFrame) pendingUse = true; if (g.buttonNorth.wasPressedThisFrame) pendingReset = true; }
 
-            bool back = ForceLookBack || (k != null && k.qKey.isPressed) || (g != null && g.leftShoulder.isPressed);
+            bool back = ForceLookBack || (k != null && KeyBinds.Held(Btn.Back)) || (g != null && g.leftShoulder.isPressed);
             if (IsTouchDevice) { ReadTouch(ref c); back |= pressed[(int)Btn.Back]; }
             LookBack = back;
             c.throttle = Mathf.Clamp(c.throttle, -1, 1); c.steer = Mathf.Clamp(c.steer, -1, 1);
@@ -198,14 +229,14 @@ namespace JetSkiRivals.Inputs
                 else if (sch == 4) { if (p.gui.x < Screen.width * .5f) halfL = true; else halfR = true; }
             }
             if (!stickSeen) stickFinger = -1;
-            if (sch == 1) steerT = (pressed[(int)Btn.Right] ? 1 : 0) - (pressed[(int)Btn.Left] ? 1 : 0);
-            else if (sch == 2) steerT = TiltSteer();
-            else if (sch == 4) steerT = (halfR ? 1 : 0) - (halfL ? 1 : 0);
+            steerT += (pressed[(int)Btn.Right] ? 1 : 0) - (pressed[(int)Btn.Left] ? 1 : 0);   // IZQ/DER valen en cualquier sistema donde el jugador los haya puesto
+            if (sch == 2) steerT += TiltSteer();
+            else if (sch == 4) steerT += (halfR ? 1 : 0) - (halfL ? 1 : 0);
             c.steer += steerT; if (pressed[(int)Btn.Turbo]) c.turbo = true;
-            bool brake = pressed[(int)Btn.Brake];
-            if (sch == 1) { if (brake) c.throttle = -1; else if (pressed[(int)Btn.Gas]) c.throttle = Mathf.Max(c.throttle, 1); }
-            else if (sch == 3) { if (!float.IsNaN(throttleT)) c.throttle = throttleT != 0 ? throttleT : c.throttle; }
-            else { if (brake) c.throttle = -1; else if (AutoAccelerate && c.throttle >= 0) c.throttle = 1; }
+            bool brake = pressed[(int)Btn.Brake], gasBtn = Has(Btn.Gas, sch);   // con un botón GAS la aceleración es manual (aunque el sistema acelere solo)
+            if (sch == 3 && !float.IsNaN(throttleT) && throttleT != 0) c.throttle = throttleT;
+            if (brake) c.throttle = -1; else if (pressed[(int)Btn.Gas]) c.throttle = Mathf.Max(c.throttle, 1);
+            else if (sch != 3 && AutoAccelerate && !gasBtn && c.throttle >= 0) c.throttle = 1;
         }
     }
 }

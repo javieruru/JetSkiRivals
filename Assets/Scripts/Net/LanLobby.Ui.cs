@@ -35,7 +35,8 @@ namespace JetSkiRivals.Net
 
         void DrawMenus(float W, float H)
         {
-            ShowroomUpdate(); if (screen == Screen_.Menu || screen == Screen_.Jugar) UiKit.NavyShade(new Rect(0, 0, Mathf.Max(W * .5f, 640), H)); else UiKit.LeftShade(new Rect(0, 0, Mathf.Max(W * .62f, 700), H)); CoinsPill(W);
+            ShowroomUpdate(); if (screen == Screen_.PadEdit) { PadEditMenu(W, H); return; }   // editor de botones: pantalla completa, sin menú ni monedas
+            if (screen == Screen_.Menu || screen == Screen_.Jugar) UiKit.NavyShade(new Rect(0, 0, Mathf.Max(W * .5f, 640), H)); else UiKit.LeftShade(new Rect(0, 0, Mathf.Max(W * .62f, 700), H)); CoinsPill(W);
             switch (screen)
             {
                 case Screen_.Menu: MainMenu(W, H); break;
@@ -465,41 +466,6 @@ namespace JetSkiRivals.Net
         }
 
         // ---------------------------------------------------------------- ajustes
-        void SettingsMenu(float W, float H)
-        {
-            float x = 40, y = 82, ph = H - 122, pw = Mathf.Min(W - 80, 1100), pad = 30; UiKit.Panel(new Rect(x, y, pw, ph));
-            float ix = x + pad, iw = 480, cy = y + 14;
-            UiKit.Label(new Rect(ix, cy, iw, 54), "AJUSTES", 44, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 58;
-            UiKit.Label(new Rect(ix, cy, iw, 22), "ALIAS", 15, UiKit.Mute); cy += 24; alias = UiKit.Field(new Rect(ix, cy, iw, 50), alias, 16, 26, TextAnchor.MiddleLeft, UiKit.FieldMode.Text, "TU ALIAS (nombre en las carreras)"); roomName = "Sala de " + alias; PlayerPrefs.SetString(hostPrefsKey, alias); cy += 62;
-            QualityPicker(ix, ref cy, iw);
-            float tw = (iw - 28) / 3;
-            UiKit.Label(new Rect(ix, cy, tw, 22), "PING", 15, UiKit.Mute); UiKit.Label(new Rect(ix + tw + 14, cy, tw, 22), "FPS", 15, UiKit.Mute); UiKit.Label(new Rect(ix + (tw + 14) * 2, cy, tw, 22), "SONIDO", 15, UiKit.Mute); cy += 24;
-            showPingHud = UiKit.Seg(new Rect(ix, cy, tw, 50), new[] { "NO", "SÍ" }, showPingHud ? 1 : 0, 21) == 1; Settings.ShowPing = showPingHud;
-            { bool v = UiKit.Seg(new Rect(ix + tw + 14, cy, tw, 50), new[] { "NO", "SÍ" }, Settings.ShowFps ? 1 : 0, 21) == 1; if (v != Settings.ShowFps) Settings.ShowFps = v; }
-            bool snd = UiKit.Seg(new Rect(ix + (tw + 14) * 2, cy, tw, 50), new[] { "NO", "SÍ" }, GameAudio.Enabled ? 1 : 0, 21) == 1; if (snd != GameAudio.Enabled) GameAudio.Enabled = snd; cy += 58;
-            UiKit.Label(new Rect(ix, cy, iw, 22), "MÚSICA", 15, UiKit.Mute); cy += 24; int ml = UiKit.Seg(new Rect(ix, cy, iw, 50), new[] { "NO", "BAJA", "MEDIA", "ALTA" }, GameMusic.Level, 20); if (ml != GameMusic.Level) GameMusic.Level = ml; cy += 58;
-            UiKit.Label(new Rect(ix, cy, iw, 22), "PROGRESO", 15, UiKit.Mute); cy += 24;
-            if (confirmReset && Time.unscaledTime > confirmUntil) confirmReset = false;
-            if (UiKit.Button(new Rect(ix, cy, iw, 54), confirmReset ? "TOCÁ DE NUEVO PARA BORRAR TODO" : "REINICIAR MONEDAS Y MEJORAS", confirmReset ? K.Orange : K.Dark, true, 19))
-            { if (confirmReset) { Profile.ResetAll(); confirmReset = false; message = "Progreso reiniciado."; } else { confirmReset = true; confirmUntil = Time.unscaledTime + 4f; } }
-            if (UiKit.Button(new Rect(ix, y + ph - 66, 200, 48), "← VOLVER", K.Ghost, true, 20)) { PlayerPrefs.Save(); screen = Screen_.Menu; }
-
-            // ---- columna derecha: controles del celular (las actualizaciones no se tocan acá: el juego las revisa solo al abrir) ----
-            float rx = ix + iw + 40, rw = pw - pad * 2 - iw - 40, ry = y + 18;
-            UiKit.Label(new Rect(rx, ry, rw, 22), "CONTROLES DEL CELULAR", 15, UiKit.Mute); ry += 26;
-            var card = new Rect(rx, ry, rw, 104); UiKit.Card(card, false);
-            UiKit.Label(new Rect(card.x + 16, card.y + 6, rw - 32, 30), LocalInput.SchemeNames[LocalInput.Scheme], 24, UiKit.Cyan);
-            UiKit.Label(new Rect(card.x + 16, card.y + 38, rw - 32, 62), LocalInput.SchemeInfo[LocalInput.Scheme], 14, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true); ry += 112;
-            if (UiKit.Button(new Rect(rx, ry, rw, 54), "ELEGIR Y PROBAR CONTROLES", K.Primary, true, 21)) screen = Screen_.Controls; ry += 70;
-            UiKit.Label(new Rect(rx, ry, rw, 22), "CÁMARA", 15, UiKit.Mute); ry += 24;
-            { int cd = UiKit.Seg(new Rect(rx, ry, rw, 50), Settings.CamDistNames, Settings.CamDist, 20); if (cd != Settings.CamDist) Settings.CamDist = cd; } ry += 58;
-            float hw2 = (rw - 14) / 2;
-            UiKit.Label(new Rect(rx, ry, hw2, 22), "EFECTOS DE CÁMARA", 15, UiKit.Mute); UiKit.Label(new Rect(rx + hw2 + 14, ry, hw2, 22), "NOMBRES EN CARRERA", 15, UiKit.Mute); ry += 24;
-            { bool v = UiKit.Seg(new Rect(rx, ry, hw2, 50), new[] { "NO", "SÍ" }, Settings.CamFx ? 1 : 0, 21) == 1; if (v != Settings.CamFx) Settings.CamFx = v; }
-            { bool v = UiKit.Seg(new Rect(rx + hw2 + 14, ry, hw2, 50), new[] { "NO", "SÍ" }, Settings.ShowNames ? 1 : 0, 21) == 1; if (v != Settings.ShowNames) Settings.ShowNames = v; } ry += 58;
-            UiKit.Label(new Rect(rx, ry, rw, 44), "Efectos: vibración a toda velocidad, líneas de velocidad y campo de visión que se abre.", 13, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true);
-        }
-
         /// <summary>Calidad gráfica: ◄ nombre ► y debajo los 8 niveles (se puede tocar cualquiera). Desde MUY PATATA (celulares viejos) hasta MUY ULTRA (PC muy potente).</summary>
         void QualityPicker(float ix, ref float cy, float iw)
         {
@@ -563,7 +529,7 @@ namespace JetSkiRivals.Net
             float x = 40, y = 82, ph = H - 122, pw = Mathf.Min(W - 80, 1120), pad = 30; UiKit.Panel(new Rect(x, y, pw, ph));
             float lx = x + pad, lw = 410, cy = y + 12; int cur = LocalInput.Scheme;
             UiKit.Label(new Rect(lx, cy, lw, 50), "CONTROLES", 42, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 50;
-            UiKit.Label(new Rect(lx, cy, lw, 22), "ELEGÍ UN SISTEMA Y PROBALO", 15, UiKit.Mute); cy += 24;
+            UiKit.Label(new Rect(lx, cy, lw, 22), "ELEGÍ UN SISTEMA Y PROBALO  ·  PERSONALIZAR mueve los botones", 14, UiKit.Mute); cy += 24;
             for (int i = 0; i < LocalInput.SchemeNames.Length; i++)
             {
                 var cr = new Rect(lx, cy, lw, 60); UiKit.Card(cr, i == cur);
@@ -574,6 +540,7 @@ namespace JetSkiRivals.Net
             float by = y + ph - 58;
             if (UiKit.Button(new Rect(lx, by - 64, lw, 54), "PROBAR EN CONTRARRELOJ", K.Orange, true, 21)) { pItems = false; StartPractice(0); }
             if (UiKit.Button(new Rect(lx, by, 200, 46), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Settings;
+            if (UiKit.Button(new Rect(lx + 210, by, lw - 210, 46), TouchLayout.IsCustom(cur) ? "PERSONALIZAR ✔" : "PERSONALIZAR", K.Primary, true, 19)) OpenPadEdit(cur, Screen_.Controls);
 
             // vista previa de la pantalla del celular
             float rx = lx + lw + 36, rw = pw - pad * 2 - lw - 36, ry = y + 16; float k = rw / 1280f; var pv = new Rect(rx, ry, rw, 720f * k); UiKit.Card(pv, false);
@@ -585,7 +552,7 @@ namespace JetSkiRivals.Net
             foreach (LocalInput.Btn b in System.Enum.GetValues(typeof(LocalInput.Btn)))
             {
                 if (!LocalInput.Has(b, cur)) continue; var l = LocalInput.Layout(b, cur, 1f, 1280f); var rr = new Rect(pv.x + l.x * k, pv.y + l.y * k, l.width * k, l.height * k);
-                UiKit.PadVisual(rr, b == LocalInput.Btn.Item ? "OBJETO" : LocalInput.Label(b), false, Tint(b));
+                UiKit.PadVisual(rr, b == LocalInput.Btn.Item ? "OBJETO" : LocalInput.Label(b), false, Tint(b), TouchLayout.Alpha);
             }
             ry = pv.yMax + 10;
             UiKit.Label(new Rect(rx, ry, rw, 60), LocalInput.SchemeInfo[cur], 15, UiKit.White, TextAnchor.UpperLeft, false, false, false, true); ry += 62;

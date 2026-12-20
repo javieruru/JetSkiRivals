@@ -14,7 +14,7 @@ Juego arcade de carreras de motos de agua en el Caribe, hecho con **Unity 6** (U
 - **Tienda**: mejoras, estilo y **EXTRAS** (multiplicador de monedas hasta x2,0 y color de la estela). **Logros**, **bono diario** con racha, **arranque perfecto** (turbo justo en el «¡YA!»), **A PISTA** (R) y **mirar atrás** (Q).
 - **Menú principal nuevo**: botones inclinados JUGAR / GARAJE / AJUSTES / SALIR, que se manejan con ↑ ↓ y Enter, o con el ratón y el dedo. JUGAR abre CARRERA, CAMPEONATO, MULTIJUGADOR LAN y CONTRARRELOJ.
 - **Misiones diarias y semanales** (3 de cada una, con premio extra por cumplir las 3) para ganar más monedas; se renuevan a medianoche y los lunes.
-- **Ajustes**: 8 calidades gráficas, FPS, distancia de cámara, efectos de cámara y nombres en carrera.
+- **Ajustes con pestañas** (GENERAL · GRÁFICOS · SONIDO · PANTALLA · CÁMARA · CONTROLES): 8 calidades gráficas más resolución interna, sombras y brillo a gusto, límite de FPS, vsync, modo y resolución de ventana (PC), volumen general, campo de visión, **teclas configurables en PC** y, en el celular, **editor de botones táctiles** (mover, cambiar el tamaño, agregar o sacar botones, transparencia). Todo se guarda y sigue ahí al actualizar.
 
 ## Descargar y jugar
 
@@ -58,6 +58,8 @@ Cada sistema tiene su propio paquete en la *release* de este repositorio, con su
 En **Ajustes** hay 8 niveles (con ◄ ► o tocando cualquiera de las 8 barras): **MUY PATATA**, **PATATA**, **MUY BAJA**, **BAJA**, **MEDIA**, **ALTA**, **ULTRA** y **MUY ULTRA** (resolución interna, sombras, detalle de modelos y texturas, agua, brillo y antialiasing). La primera vez en el celular se elige según la memoria que tenga (BAJA en uno normal, MUY PATATA en uno viejo); en PC se empieza en ALTA. Si va lento, bajá un nivel; si sobra potencia, subí. **MUY ULTRA** dibuja la imagen a 1,5× y es solo para PC muy potentes. En Ajustes también se puede mostrar el **contador de FPS** para comparar niveles.
 
 ## Controles
+
+En PC las teclas se cambian en **Ajustes → CONTROLES** (cada acción tiene dos teclas; si repetís una, se intercambian). En el celular, **Ajustes → CONTROLES → PERSONALIZAR BOTONES** abre el editor: arrastrás cada botón, le cambiás el tamaño, agregás los que falten (por ejemplo un GAS en otro lugar) y guardás; cada uno de los 5 sistemas guarda su propio diseño. Las tablas de abajo muestran las teclas de fábrica.
 
 | | Teclado | Mando | Celular |
 |---|---|---|---|

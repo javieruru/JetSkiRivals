@@ -8,7 +8,9 @@ namespace JetSkiRivals.World
         const int SR = 22050;
         static AudioClip engine, rush, whoosh, click, beepLo, beepHi, chime, tick, waves, hover, coin, deny, pop, whine, roar, backfire, splash; static AudioSource ui, amb; static GameObject host;
 
-        public static bool Enabled { get => PlayerPrefs.GetInt("sonido", 1) == 1; set { PlayerPrefs.SetInt("sonido", value ? 1 : 0); AudioListener.volume = value ? 1f : 0f; } }
+        public static bool Enabled { get => PlayerPrefs.GetInt("sonido", 1) == 1; set { PlayerPrefs.SetInt("sonido", value ? 1 : 0); AudioListener.volume = value ? MasterVolume : 0f; } }
+        /// <summary>Volumen general (0 a 1), Ajustes → SONIDO. Vale para efectos y música.</summary>
+        public static float MasterVolume { get => Mathf.Clamp01(PlayerPrefs.GetFloat("volgen", 1f)); set { PlayerPrefs.SetFloat("volgen", Mathf.Clamp01(value)); if (Enabled) AudioListener.volume = Mathf.Clamp01(value); } }
 
         static AudioClip Make(string name, float secs, System.Func<float, int, float> f, int rate = SR)
         {
@@ -84,7 +86,7 @@ namespace JetSkiRivals.World
 
         public static void Init()
         {
-            if (host != null) return; host = new GameObject("Sonido"); Object.DontDestroyOnLoad(host); AudioListener.volume = Enabled ? 1f : 0f;
+            if (host != null) return; host = new GameObject("Sonido"); Object.DontDestroyOnLoad(host); AudioListener.volume = Enabled ? MasterVolume : 0f;
             ui = host.AddComponent<AudioSource>(); ui.playOnAwake = false; ui.spatialBlend = 0; amb = host.AddComponent<AudioSource>(); amb.clip = Waves; amb.loop = true; amb.volume = .3f; amb.spatialBlend = 0; amb.Play(); host.AddComponent<AudioDriver>();
         }
         public static void Play(AudioClip c, float vol = 1f, float pitch = 1f) { Init(); ui.pitch = pitch; ui.PlayOneShot(c, vol); }

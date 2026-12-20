@@ -57,7 +57,72 @@ namespace JetSkiRivals.World
             new Preset { renderScale = 1.25f, shadowDist = 90f, shadowRes = 4096, cascades = 4, msaa = 4, lodBias = 2.0f, texMip = 0, waterSeg = 160, waterGrowth = 1.045f, bloom = true,  rivalSpray = true, smaa = true },    // ULTRA: sobremuestreo, sombras lejanas, antialiasing
             new Preset { renderScale = 1.50f, shadowDist = 140f, shadowRes = 4096, cascades = 4, msaa = 4, lodBias = 3.0f, texMip = 0, waterSeg = 220, waterGrowth = 1.035f, bloom = true,  rivalSpray = true, smaa = true },   // MUY ULTRA: sobremuestreo a 1,5×, sombras muy lejanas, agua con la malla más fina
         };
-        public static Preset Current => Presets[Quality];
+        /// <summary>El nivel de calidad elegido con las opciones personalizadas de Ajustes → GRÁFICOS encima (resolución interna, sombras, brillo).</summary>
+        public static Preset Current
+        {
+            get
+            {
+                var p = Presets[Quality]; int rp = RenderPctValue; if (rp > 0) p.renderScale = rp / 100f;
+                if (ShadowsIdx == 1) p.shadowDist = 0f; if (BloomIdx == 1) p.bloom = false; return p;
+            }
+        }
+
+        // ---------------- opciones personalizables (Ajustes) ----------------
+        static int GetI(ref int? cache, string key, int def, int max) { if (cache == null) cache = Mathf.Clamp(PlayerPrefs.GetInt(key, def), 0, max); return cache.Value; }
+        static void SetI(ref int? cache, string key, int v, int max) { cache = Mathf.Clamp(v, 0, max); PlayerPrefs.SetInt(key, cache.Value); PlayerPrefs.Save(); }
+        static int? iRender, iShadow, iBloom, iFps, iVsync, iFov, iMode;
+        /// <summary>Resolución interna: 0 AUTO (la que trae la calidad) · 50 · 75 · 100 · 125 %.</summary>
+        public static readonly string[] RenderNames = { "AUTO", "50%", "75%", "100%", "125%" }; static readonly int[] renderVals = { 0, 50, 75, 100, 125 };
+        public static int RenderIdx { get => GetI(ref iRender, "opt_render", 0, 4); set => SetI(ref iRender, "opt_render", value, 4); }
+        public static int RenderPctValue => renderVals[RenderIdx];
+        /// <summary>Sombras: 0 AUTO (según la calidad) · 1 NO.</summary>
+        public static int ShadowsIdx { get => GetI(ref iShadow, "opt_shadow", 0, 1); set => SetI(ref iShadow, "opt_shadow", value, 1); }
+        /// <summary>Brillo (bloom): 0 AUTO · 1 NO.</summary>
+        public static int BloomIdx { get => GetI(ref iBloom, "opt_bloom", 0, 1); set => SetI(ref iBloom, "opt_bloom", value, 1); }
+        /// <summary>Límite de cuadros por segundo: AUTO deja lo que decida el sistema.</summary>
+        public static readonly string[] FpsNames = { "AUTO", "30", "60", "90", "120" }; static readonly int[] fpsVals = { -1, 30, 60, 90, 120 };
+        public static int FpsIdx { get => GetI(ref iFps, "opt_fps", 0, 4); set { SetI(ref iFps, "opt_fps", value, 4); ApplyDisplay(false); } }
+        /// <summary>Sincronización vertical (PC): 0 AUTO (como viene) · 1 NO · 2 SÍ.</summary>
+        public static readonly string[] VsyncNames = { "AUTO", "NO", "SÍ" };
+        public static int VsyncIdx { get => GetI(ref iVsync, "opt_vsync", 0, 2); set { SetI(ref iVsync, "opt_vsync", value, 2); ApplyDisplay(false); } }
+        /// <summary>Campo de visión de la cámara: cerrado · normal · amplio (suma grados al valor de siempre).</summary>
+        public static readonly string[] FovNames = { "CERRADO", "NORMAL", "AMPLIO" }; static readonly float[] fovOff = { -6f, 0f, 8f };
+        public static int FovIdx { get => GetI(ref iFov, "opt_fov", 1, 2); set => SetI(ref iFov, "opt_fov", value, 2); }
+        public static float FovOffset => fovOff[FovIdx];
+        /// <summary>Que la pantalla del celular no se apague mientras jugás (si no tocás nada, por ejemplo con INCLINAR).</summary>
+        public static bool KeepAwake { get => PlayerPrefs.GetInt("opt_awake", 1) == 1; set { PlayerPrefs.SetInt("opt_awake", value ? 1 : 0); PlayerPrefs.Save(); ApplyDisplay(false); } }
+
+        // ---- ventana y resolución (PC) ----
+        public static readonly string[] ModeNames = { "VENTANA", "SIN BORDES", "PANTALLA COMPLETA" };
+        static readonly FullScreenMode[] modes = { FullScreenMode.Windowed, FullScreenMode.FullScreenWindow, FullScreenMode.ExclusiveFullScreen };
+        public static bool HasDisplayChoice => PlayerPrefs.HasKey("pant_modo");
+        public static int ModeIdx { get { if (iMode == null) { int d = Screen.fullScreenMode == FullScreenMode.Windowed ? 0 : Screen.fullScreenMode == FullScreenMode.ExclusiveFullScreen ? 2 : 1; iMode = Mathf.Clamp(PlayerPrefs.GetInt("pant_modo", d), 0, 2); } return iMode.Value; } }
+        /// <summary>Resoluciones distintas que ofrece el monitor (de menor a mayor).</summary>
+        public static System.Collections.Generic.List<Vector2Int> Resolutions()
+        {
+            var l = new System.Collections.Generic.List<Vector2Int>();
+            foreach (var r in Screen.resolutions) { var v = new Vector2Int(r.width, r.height); if (v.x >= 800 && v.y >= 450 && !l.Contains(v)) l.Add(v); }
+            var cur = new Vector2Int(Screen.width, Screen.height); if (l.Count == 0 || (!l.Contains(cur) && Screen.fullScreenMode == FullScreenMode.Windowed)) l.Add(cur);
+            l.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y)); return l;
+        }
+        /// <summary>Cambia la ventana (modo y tamaño) y lo guarda para la próxima vez.</summary>
+        public static void SetDisplay(int mode, int w, int h)
+        {
+            iMode = Mathf.Clamp(mode, 0, 2); PlayerPrefs.SetInt("pant_modo", iMode.Value); PlayerPrefs.SetInt("pant_w", w); PlayerPrefs.SetInt("pant_h", h); PlayerPrefs.Save();
+            Screen.SetResolution(w, h, modes[iMode.Value]);
+        }
+        /// <summary>Aplica lo guardado: límite de cuadros, sincronización vertical, pantalla encendida y, al abrir el juego, el modo y tamaño de ventana que eligió el jugador.</summary>
+        public static void ApplyDisplay(bool atStart = true)
+        {
+            Application.targetFrameRate = fpsVals[FpsIdx];
+            if (VsyncIdx != 0 && !Application.isMobilePlatform) QualitySettings.vSyncCount = VsyncIdx == 2 ? 1 : 0;
+            if (Application.isMobilePlatform) Screen.sleepTimeout = KeepAwake ? SleepTimeout.NeverSleep : SleepTimeout.SystemSetting;
+            if (atStart && !Application.isMobilePlatform && HasDisplayChoice && !HasCmdResolution())
+            {
+                int w = PlayerPrefs.GetInt("pant_w", Screen.width), h = PlayerPrefs.GetInt("pant_h", Screen.height); Screen.SetResolution(Mathf.Max(640, w), Mathf.Max(360, h), modes[ModeIdx]);
+            }
+        }
+        static bool HasCmdResolution() { foreach (var a in System.Environment.GetCommandLineArgs()) if (a == "-screen-width" || a == "-screen-height" || a == "-screen-fullscreen") return true; return false; }
 
         /// <summary>Aplica la calidad: resolución interna, sombras, nitidez, detalle de los modelos, malla del agua y posprocesado.</summary>
         public static void ApplyQuality()

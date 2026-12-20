@@ -8,6 +8,7 @@ using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using JetSkiRivals.Bots;
 using JetSkiRivals.Inputs;
 using JetSkiRivals.Meta;
@@ -20,7 +21,7 @@ namespace JetSkiRivals.Net
     /// <summary>Menú LAN provisional (IMGUI, en español): crear sala, buscar, unirme por IP, sala, Listo, iniciar, ping.</summary>
     public partial class LanLobby : MonoBehaviour
     {
-        enum Screen_ { Menu, Solo, Lan, Room, Shop, Settings, Piloto, Controls, Logros, Misiones, Jugar, Copa }
+        enum Screen_ { Menu, Solo, Lan, Room, Shop, Settings, Piloto, Controls, Logros, Misiones, Jugar, Copa, PadEdit }
         Screen_ screen = Screen_.Menu;
         string alias, ip = "192.168.0.10", portText = NetProtocol.DefaultGamePort.ToString(), roomName, message = "", hostPrefsKey = "alias";
         int colorPref; LanDiscovery discovery; float nextProbe; bool connecting; float connectDeadline;
@@ -48,6 +49,7 @@ namespace JetSkiRivals.Net
         void Start()
         {
             World.GameAudio.Init();
+            World.Settings.ApplyDisplay();   // límite de FPS, vsync, pantalla encendida y la ventana que eligió el jugador
             NM.NetworkConfig.ConnectionApproval = true; NM.ConnectionApprovalCallback = Approve; NM.NetworkConfig.ClientConnectionBufferTimeout = JoinNgoSeconds; utp.OnTransportEvent += OnTransportEv;
             NM.OnClientConnectedCallback += OnConnected; NM.OnClientDisconnectCallback += OnDisconnected;
             // Automatización de pruebas: -autohost | -autojoin <ip> | -simdelay <ms> | -autoquit <s> | -alias <x>
@@ -55,7 +57,7 @@ namespace JetSkiRivals.Net
             for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-lookback") LocalInput.ForceLookBack = true; if (a[i] == "-noautoupdate") Updater.NoAuto = true; if (a[i] == "-autoperfect") PlayerSki.AutoPerfect = true; if (a[i] == "-autorespawn" && i + 1 < a.Length) PlayerSki.AutoRespawnAt = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-autoaccept") AutoAccept = true; if (a[i] == "-autoreject") AutoReject = true; if (a[i] == "-decidedelay" && i + 1 < a.Length) autoDecideDelay = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-verifyfiles") Meta.Updater.ForceVerify = true; if (a[i] == "-fps") World.Settings.ShowFps = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
             for (int i = 0; i < a.Length; i++)
             {
-                if (a[i] == "-screen" && i + 1 < a.Length) { if (System.Enum.TryParse(a[i + 1], true, out Screen_ sc)) screen = sc; if (screen == Screen_.Lan) OpenLan(); }   // solo pruebas: abrir una pantalla
+                if (a[i] == "-screen" && i + 1 < a.Length) { if (System.Enum.TryParse(a[i + 1], true, out Screen_ sc)) screen = sc; if (screen == Screen_.Lan) OpenLan(); if (screen == Screen_.PadEdit) OpenPadEdit(LocalInput.Scheme, Screen_.Settings); }   // solo pruebas: abrir una pantalla
                 if (a[i] == "-tab" && i + 1 < a.Length) { shopTab = int.Parse(a[i + 1]); pilotTab = shopTab; } if (a[i] == "-fx" && i + 1 < a.Length) shopFx = int.Parse(a[i + 1]);
                 if (a[i] == "-givecoins" && i + 1 < a.Length) Profile.Give(int.Parse(a[i + 1]));
                 if (a[i] == "-missionclaim") { int t0 = Profile.Coins, t = 0; for (int w = 0; w < 2; w++) for (int k = 0; k < Profile.MissionSlots; k++) t += Profile.ClaimMission(w == 1, k); int b1 = Profile.ClaimBonus(false), b2 = Profile.ClaimBonus(true); Debug.Log($"[JSR] MISIONES cobradas={t} bono_dia={b1} bono_semana={b2} saldo {t0}->{Profile.Coins} pendientes={Profile.MissionsToClaim}"); }
@@ -63,6 +65,8 @@ namespace JetSkiRivals.Net
                 if (a[i] == "-hoplog") { Gameplay.SkiFx.LogHops = true; Gameplay.JetSkiController.LogHops = true; } if (a[i] == "-shotair" && i + 1 < a.Length) Gameplay.SkiFx.ShotAirPath = a[i + 1];
                 if (a[i] == "-missiondone") Profile.DebugFillMissions();   // solo pruebas: deja las misiones de hoy completas y las de la semana a la mitad
                 if (a[i] == "-selftouch") LocalInput.SelfTest();
+                if (a[i] == "-padtest") { LocalInput.PadSelfTest(); StartCoroutine(KeyTest()); }
+                if (a[i] == "-paddrag") StartCoroutine(PadDragTest());   // solo pruebas: arrastra botones con un ratón falso y guarda   // solo pruebas: botones personalizados y teclas configurables
                 if (a[i] == "-autohost") StartHost();
                 if (a[i] == "-autojoin" && i + 1 < a.Length) { ip = a[i + 1]; Join(); }
                 if (a[i] == "-simdelay" && i + 1 < a.Length) PingService.SimMs = int.Parse(a[i + 1]);
@@ -76,6 +80,7 @@ namespace JetSkiRivals.Net
                 if (a[i] == "-copa" && i + 1 < a.Length) { Championship.Begin(int.Parse(a[i + 1])); StartCupRace(); }   // solo pruebas: empieza una copa nueva (dificultad 0..3)
                 if (a[i] == "-again" && i + 1 < a.Length) { _againAt = Time.realtimeSinceStartup + float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); }   // solo pruebas: a los S segundos sale al menú y vuelve a entrar a la práctica (segunda partida de la misma sesión)
                 if (a[i] == "-againcircuit" && i + 1 < a.Length) { _againCircuit = int.Parse(a[i + 1]); }   // solo pruebas: en la segunda partida cambia el circuito y las vueltas, como haría el jugador en el menú
+                if (a[i] == "-settab" && i + 1 < a.Length) { setTab = Mathf.Clamp(int.Parse(a[i + 1]), 0, SetTabs.Length - 1); }   // solo pruebas: pestaña de Ajustes
                 if (a[i] == "-copanext") { _autoNext = true; }   // solo pruebas: pasa solo a la carrera siguiente de la copa
                 if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9);
                 if (a[i] == "-shot" && i + 2 < a.Length) StartCoroutine(Shot(a[i + 1], float.Parse(a[i + 2])));
@@ -288,6 +293,8 @@ namespace JetSkiRivals.Net
             { int ph = RoomState.Instance != null && InSession ? RoomState.Instance.Phase.Value : -1; if (ph != lastPhaseSeen) { if (ph == 1) LocalInput.CalibrateTilt(); lastPhaseSeen = ph; } }
             if (connecting && Time.realtimeSinceStartup > connectDeadline) { message = transportUp ? "El anfitrión no te respondió a tiempo. Pedile que te acepte y probá de nuevo." : "Tiempo agotado. Revisá la IP y el puerto, que la sala siga abierta y que el Firewall de Windows deje pasar el juego (redes privadas)."; connecting = false; transportUp = false; NM.Shutdown(); }
             UpdateJoinRequests();
+            if (screen == Screen_.PadEdit && !UiKit.EditorOpen) PadEditPointer();
+            if (screen == Screen_.Settings && setTab == 5) KeyBinds.Poll();
             if (Keyboard.current != null) { if (Keyboard.current.tabKey.wasPressedThisFrame) showScoreboard = !showScoreboard; if (Keyboard.current.escapeKey.wasPressedThisFrame && screen == Screen_.Room) LocalInput.Blocked = !LocalInput.Blocked; }
             if (screen == Screen_.Lan && discovery != null && Time.realtimeSinceStartup > nextProbe) { nextProbe = Time.realtimeSinceStartup + NetProtocol.DiscoveryIntervalSeconds; discovery.Probe_(); }
             if (InSession && NM.IsServer && !practice && !_autoBotsDone && RoomState.Instance != null) { _autoBotsDone = true; if (_autoFill) bots.Rebalance(); else for (int i = 0; i < _autoBots; i++) bots.AddBot(BotDifficulty.Normal); }
@@ -307,6 +314,26 @@ namespace JetSkiRivals.Net
                 if (RoomState.Instance != null) sb.Append($" || fase={RoomState.Instance.Phase.Value} vueltas={RoomState.Instance.Laps.Value}");
                 Log(sb.ToString());
             }
+        }
+
+        /// <summary>Prueba automática (-padtest): cambia teclas, aprieta teclas falsas y comprueba las órdenes que recibe el juego.</summary>
+        System.Collections.IEnumerator KeyTest()
+        {
+            var kb = Keyboard.current; if (kb == null) { Debug.Log("[JSR] KEYTEST sin teclado"); yield break; }
+            string Press(Key k) { InputSystem.QueueStateEvent(kb, new KeyboardState(k)); InputSystem.Update(); var c = LocalInput.Read(); return $"gas={c.throttle:0.0} steer={c.steer:0.0} turbo={(c.turbo ? 1 : 0)} objeto={(LocalInput.ConsumeUse() ? 1 : 0)}"; }
+            void Free() { InputSystem.QueueStateEvent(kb, new KeyboardState()); InputSystem.Update(); }
+            yield return null; KeyBinds.ResetAll();
+            Debug.Log("[JSR] KEYTEST de fábrica: W -> " + Press(Key.W)); Free(); yield return null;
+            Debug.Log("[JSR] KEYTEST de fábrica: flecha izquierda -> " + Press(Key.LeftArrow)); Free(); yield return null;
+            KeyBinds.TestSet(LocalInput.Btn.Gas, 0, Key.T); Debug.Log("[JSR] KEYTEST ACELERAR ahora es " + KeyBinds.Name(KeyBinds.Get(LocalInput.Btn.Gas, 0)) + " / " + KeyBinds.Name(KeyBinds.Get(LocalInput.Btn.Gas, 1)));
+            Debug.Log("[JSR] KEYTEST con T -> " + Press(Key.T)); Free(); yield return null;
+            Debug.Log("[JSR] KEYTEST W ya no acelera -> " + Press(Key.W)); Free(); yield return null;
+            Debug.Log("[JSR] KEYTEST flecha arriba (tecla 2) -> " + Press(Key.UpArrow)); Free(); yield return null;
+            KeyBinds.TestSet(LocalInput.Btn.Brake, 0, Key.T); Debug.Log("[JSR] KEYTEST conflicto: FRENAR toma T -> ACELERAR=" + KeyBinds.Name(KeyBinds.Get(LocalInput.Btn.Gas, 0)) + " FRENAR=" + KeyBinds.Name(KeyBinds.Get(LocalInput.Btn.Brake, 0)) + " · " + KeyBinds.Message);
+            Debug.Log("[JSR] KEYTEST T (ahora frena) -> " + Press(Key.T)); Free(); yield return null;
+            KeyBinds.TestSet(LocalInput.Btn.Turbo, 0, Key.Tab); Debug.Log("[JSR] KEYTEST TAB reservada -> TURBO=" + KeyBinds.Name(KeyBinds.Get(LocalInput.Btn.Turbo, 0)) + " · " + KeyBinds.Message);
+            Debug.Log("[JSR] KEYTEST guardado: " + PlayerPrefs.GetString("teclas_v1", "(vacío)"));
+            KeyBinds.ResetAll(); Debug.Log("[JSR] KEYTEST restablecidas: W -> " + Press(Key.W)); Free();
         }
 
         void OnDestroy() { discovery?.Dispose(); }
@@ -434,7 +461,7 @@ namespace JetSkiRivals.Net
                 var r = LocalInput.Layout(b, sch); var rr = new Rect(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
                 Color tint = b == LocalInput.Btn.Turbo ? UiKit.Orange : b == LocalInput.Btn.Brake ? UiKit.Bad : b == LocalInput.Btn.Item ? UiKit.Gold : b == LocalInput.Btn.Gas ? UiKit.Good : UiKit.Cyan;
                 string lab = LocalInput.Label(b); if (b == LocalInput.Btn.Item && me != null) lab = me.Item.Value == 0 ? "OBJETO" : PowerUps.Name(me.Item.Value);
-                UiKit.PadVisual(rr, lab, LocalInput.Pressed(b), tint);
+                UiKit.PadVisual(rr, lab, LocalInput.Pressed(b), tint, TouchLayout.Alpha);
             }
             if ((sch == 0 || sch == 3) && LocalInput.StickActive)   // joystick flotante bajo el dedo
             {
