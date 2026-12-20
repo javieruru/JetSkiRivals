@@ -35,7 +35,7 @@ namespace JetSkiRivals.Net
 
         void DrawMenus(float W, float H)
         {
-            ShowroomUpdate(); UiKit.LeftShade(new Rect(0, 0, Mathf.Max(W * .62f, 700), H)); CoinsPill(W);
+            ShowroomUpdate(); if (screen == Screen_.Menu || screen == Screen_.Jugar) UiKit.NavyShade(new Rect(0, 0, Mathf.Max(W * .5f, 640), H)); else UiKit.LeftShade(new Rect(0, 0, Mathf.Max(W * .62f, 700), H)); CoinsPill(W);
             switch (screen)
             {
                 case Screen_.Menu: MainMenu(W, H); break;
@@ -47,8 +47,9 @@ namespace JetSkiRivals.Net
                 case Screen_.Controls: ControlsMenu(W, H); break;
                 case Screen_.Logros: LogrosMenu(W, H); break;
                 case Screen_.Misiones: MisionesMenu(W, H); break;
+                case Screen_.Jugar: JugarMenu(W, H); break;
             }
-            if (screen == Screen_.Menu || screen == Screen_.Solo) TimePicker(W, H);
+            if (screen == Screen_.Menu || screen == Screen_.Solo || screen == Screen_.Jugar) TimePicker(W, H);
         }
 
         void TimePicker(float W, float H)
@@ -59,44 +60,87 @@ namespace JetSkiRivals.Net
         }
 
         // ---------------------------------------------------------------- principal
+        int menuSel; Screen_ menuSelScreen = (Screen_)(-1); Vector2 menuMouse; string menuKeys = ""; float menuKeyAt = 5f;
+
+        /// <summary>Teclas del menú: ↑ ↓ (o W S) mueven la selección y Enter/Espacio la acepta. Devuelve true en el evento en que se aprieta Enter.</summary>
+        bool MenuNav(int n)
+        {
+            if (menuSelScreen != screen) { menuSelScreen = screen; menuSel = 0; }
+            var e = Event.current;
+            if (menuKeys.Length > 0 && e.type == EventType.Repaint && Time.unscaledTime > menuKeyAt && !Updater.ModalOn)   // solo pruebas (-menukeys de): d = abajo, u = arriba, e = Enter
+            {
+                char k = menuKeys[0]; menuKeys = menuKeys.Substring(1); menuKeyAt = Time.unscaledTime + 1.3f;
+                if (k == 'd') menuSel = (menuSel + 1) % n; else if (k == 'u') menuSel = (menuSel + n - 1) % n; else if (k == 'e') return true; return false;
+            }
+            if (Updater.ModalOn || e.type != EventType.KeyDown) return false;
+            switch (e.keyCode)
+            {
+                case KeyCode.DownArrow: case KeyCode.S: menuSel = (menuSel + 1) % n; World.GameAudio.PlayHover(); e.Use(); return false;
+                case KeyCode.UpArrow: case KeyCode.W: menuSel = (menuSel + n - 1) % n; World.GameAudio.PlayHover(); e.Use(); return false;
+                case KeyCode.Return: case KeyCode.KeypadEnter: case KeyCode.Space: e.Use(); return true;
+            }
+            return false;
+        }
+        /// <summary>Con el ratón/dedo, el botón bajo el puntero pasa a ser el seleccionado (solo si el puntero se movió).</summary>
+        void HoverSel(int i, Rect r) { if (Event.current.type == EventType.Repaint && Event.current.mousePosition != menuMouse && r.Contains(Event.current.mousePosition)) menuSel = i; }
+
         void MainMenu(float W, float H)
         {
-            float x = 56, w = 430;
-            UiKit.Label(new Rect(x, 34, 700, 96), "JET SKI", 88, UiKit.Cyan, TextAnchor.MiddleLeft, true, true);
-            UiKit.Label(new Rect(x, 112, 700, 96), "RIVALS", 88, UiKit.Orange, TextAnchor.MiddleLeft, true, true);
-            UiKit.Label(new Rect(x + 4, 206, 560, 28), "Carreras en el Caribe  ·  Ganá monedas y mejorá tu moto", 19, UiKit.Mute, TextAnchor.MiddleLeft, false);
-            float y = 250, h = 56, g = 9;
-            if (UiKit.Button(new Rect(x, y, w, h), "CARRERA", K.Orange, true, 30, "Contra bots · tu premio va a la tienda")) screen = Screen_.Solo; y += h + g;
-            if (UiKit.Button(new Rect(x, y, w, h), "MULTIJUGADOR LAN", K.Primary, true, 28, "Windows ↔ Android en la misma Wi-Fi")) { screen = Screen_.Lan; OpenLan(); } y += h + g;
-            if (UiKit.Button(new Rect(x, y, w, h), "CONTRARRELOJ", K.Dark, true, 26, "Vos solo contra el reloj")) StartPractice(0); y += h + g;
-            if (UiKit.Button(new Rect(x, y, w, h), "TIENDA Y GARAJE", K.Dark, true, 26, "Mejorá motor, turbo y estilo")) { screen = Screen_.Shop; shopFx = 0; } y += h + g;
-            if (UiKit.Button(new Rect(x, y, w, h), "MI PILOTO", K.Dark, true, 26, "Elegí un personaje y editá su look")) screen = Screen_.Piloto; y += h + g + 3;
-            float hw = (w - g * 2) / 3; int nl = Profile.LogrosToClaim;
-            if (UiKit.Button(new Rect(x, y, hw, 46), "AJUSTES", K.Ghost, true, 20)) screen = Screen_.Settings;
-            if (UiKit.Button(new Rect(x + hw + g, y, hw, 46), nl > 0 ? $"LOGROS ({nl})" : "LOGROS", nl > 0 ? K.Orange : K.Ghost, true, 20)) screen = Screen_.Logros;
-            if (UiKit.Button(new Rect(x + (hw + g) * 2, y, hw, 46), "SALIR", K.Ghost, true, 20)) Application.Quit();
-            DailyBonus(W);
-            MisionesButton(W);
+            bool pick = MenuNav(4); int hit = -1;
+            UiKit.Logo(34, 26);
+            string[] names = { "JUGAR", "GARAJE", "AJUSTES", "SALIR" }; int[] ico = { UiKit.IcoNone, UiKit.IcoSki, UiKit.IcoGear, UiKit.IcoExit };
+            float[] ys = { 236, 332, 415, 498 }, hs = { 70, 64, 64, 64 }, ws = { 400, 392, 392, 392 }, xs = { 20, 24, 27, 30 };
+            for (int i = 0; i < 4; i++)
+            {
+                var r = new Rect(xs[i], ys[i], ws[i], hs[i]); HoverSel(i, r);
+                if (UiKit.Slant(r, names[i], menuSel == i, ico[i], i == 0 ? 50 : 38)) { menuSel = i; hit = i; }
+            }
+            if (pick) hit = menuSel;
+            switch (hit) { case 0: screen = Screen_.Jugar; break; case 1: screen = Screen_.Shop; shopFx = 0; break; case 2: screen = Screen_.Settings; break; case 3: Application.Quit(); break; }
+            RightStack(W);
+            UiKit.ScreenTitle(new Rect(W - 250 - 330, 20, 310, 50), "MENÚ PRINCIPAL");
+            if (!Application.isMobilePlatform) UiKit.KeyHint(46, H - 78, "ENTER", "SELECCIONAR");
+            UiKit.Label(new Rect(46, H - 36, 760, 24), $"Piloto: {alias}   ·   Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 15, UiKit.Mute, TextAnchor.MiddleLeft, false);
             UiKit.Label(new Rect(W - 230, H - 30, 200, 22), "v" + Updater.LocalVersion, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
             UpdateStatusLine(W, H);
-            UiKit.Label(new Rect(x + 4, H - 44, 620, 26), $"Piloto: {alias}   ·   Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 16, UiKit.Mute, TextAnchor.MiddleLeft, false);
+            if (Event.current.type == EventType.Repaint) menuMouse = Event.current.mousePosition;
         }
 
-        /// <summary>Bono diario con racha (debajo de las monedas): 100 el primer día, +25 por cada día seguido hasta el séptimo; el multiplicador de la tienda también cuenta.</summary>
-        void DailyBonus(float W)
+        /// <summary>Elegir cómo jugar: carrera contra bots, multijugador LAN o contrarreloj.</summary>
+        void JugarMenu(float W, float H)
         {
-            var r = new Rect(W - 250, 76, 226, 46);
+            bool pick = MenuNav(4); int hit = -1;
+            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape && !Updater.ModalOn) { screen = Screen_.Menu; Event.current.Use(); return; }
+            UiKit.Logo(34, 26);
+            string[] names = { "CARRERA", "MULTIJUGADOR LAN", "CONTRARRELOJ", "VOLVER" };
+            string[] subs = { "Contra bots · tu premio va a la tienda", "Windows ↔ Android en la misma Wi-Fi", "Vos solo contra el reloj", null };
+            float[] ys = { 236, 326, 416, 514 }, hs = { 78, 78, 78, 58 }, ws = { 450, 450, 450, 300 }, xs = { 20, 24, 28, 34 };
+            for (int i = 0; i < 4; i++)
+            {
+                var r = new Rect(xs[i], ys[i], ws[i], hs[i]); HoverSel(i, r);
+                if (UiKit.Slant(r, names[i], menuSel == i, UiKit.IcoNone, i == 3 ? 30 : i == 1 ? 32 : 36, subs[i])) { menuSel = i; hit = i; }
+            }
+            if (pick) hit = menuSel;
+            switch (hit) { case 0: screen = Screen_.Solo; break; case 1: screen = Screen_.Lan; OpenLan(); break; case 2: StartPractice(0); break; case 3: screen = Screen_.Menu; break; }
+            RightStack(W);
+            UiKit.ScreenTitle(new Rect(W - 250 - 330, 20, 310, 50), "JUGAR");
+            if (!Application.isMobilePlatform) { UiKit.KeyHint(46, H - 78, "ENTER", "SELECCIONAR"); UiKit.KeyHint(380, H - 78, "ESC", "VOLVER"); }
+            if (Event.current.type == EventType.Repaint) menuMouse = Event.current.mousePosition;
+        }
+
+        /// <summary>Pila de accesos a la derecha (debajo de las monedas): bono diario, misiones, logros y mi piloto.</summary>
+        void RightStack(float W)
+        {
+            float x = W - 250, y = 78, h = 44, g = 8, w = 232; int nm = Profile.MissionsToClaim, nl = Profile.LogrosToClaim;
             if (Profile.DailyAvailable)
             {
-                if (UiKit.Button(r, "BONO DIARIO  +" + Cn(Profile.DailyAmount()) + " ●", K.Orange, true, 17)) { int a = Profile.ClaimDaily(); World.GameAudio.PlayPop(); message = $"¡Bono diario! +{Cn(a)} monedas · racha de {Profile.Streak} día{(Profile.Streak == 1 ? "" : "s")}"; }
+                if (UiKit.Slant(new Rect(x, y, w, h), "BONO DIARIO  +" + Cn(Profile.DailyAmount()), false, UiKit.IcoNone, 17, null, true)) { int a = Profile.ClaimDaily(); World.GameAudio.PlayPop(); message = $"¡Bono diario! +{Cn(a)} monedas · racha de {Profile.Streak} día{(Profile.Streak == 1 ? "" : "s")}"; }
             }
-            else UiKit.Label(r, "Bono diario: volvé mañana  ·  racha " + Profile.Streak, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
-        }
-
-        void MisionesButton(float W)
-        {
-            int n = Profile.MissionsToClaim; var r = new Rect(W - 250, 130, 226, 46);
-            if (UiKit.Button(r, n > 0 ? $"MISIONES  ({n})" : "MISIONES", n > 0 ? K.Orange : K.Ghost, true, 17)) screen = Screen_.Misiones;
+            else UiKit.Slant(new Rect(x, y, w, h), "BONO: volvé mañana", false, UiKit.IcoNone, 16, null, false, false);
+            y += h + g;
+            if (UiKit.Slant(new Rect(x - 4, y, w, h), nm > 0 ? $"MISIONES  ({nm})" : "MISIONES", false, UiKit.IcoNone, 17, null, nm > 0)) screen = Screen_.Misiones; y += h + g;
+            if (UiKit.Slant(new Rect(x - 8, y, w, h), nl > 0 ? $"LOGROS  ({nl})" : "LOGROS", false, UiKit.IcoNone, 17, null, nl > 0)) screen = Screen_.Logros; y += h + g;
+            if (UiKit.Slant(new Rect(x - 12, y, w, h), "MI PILOTO", false, UiKit.IcoNone, 17)) screen = Screen_.Piloto;
         }
 
         // ---------------------------------------------------------------- misiones diarias y semanales
@@ -205,7 +249,7 @@ namespace JetSkiRivals.Net
             if (UiKit.Button(new Rect(ix, cy, iw, 66), "A LA PARRILLA", K.Orange, true, 32)) StartPractice(pBots); cy += 76;
             float hw = (iw - 12) / 2;
             if (UiKit.Button(new Rect(ix, cy, hw, 48), "CONTRARRELOJ", K.Dark, true, 20)) StartPractice(0);
-            if (UiKit.Button(new Rect(ix + hw + 12, cy, hw, 48), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Menu;
+            if (UiKit.Button(new Rect(ix + hw + 12, cy, hw, 48), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Jugar;
         }
 
         // ---------------------------------------------------------------- LAN
@@ -241,7 +285,7 @@ namespace JetSkiRivals.Net
                 if (UiKit.Button(new Rect(ix + 404, cy, iw - 404, 52), connecting ? "CANCELAR" : "UNIRME", connecting ? K.Dark : K.Primary, true, 22)) { if (connecting) { NM.Shutdown(); connecting = false; message = ""; } else Join(); }
                 cy += 66;
             }
-            if (UiKit.Button(new Rect(ix, H - 40 - 62, 200, 48), "← VOLVER", K.Ghost, true, 20)) { Leave(); screen = Screen_.Menu; }
+            if (UiKit.Button(new Rect(ix, H - 40 - 62, 200, 48), "← VOLVER", K.Ghost, true, 20)) { Leave(); screen = Screen_.Jugar; }
         }
 
         // ---------------------------------------------------------------- tienda y garaje

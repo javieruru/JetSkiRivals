@@ -20,7 +20,7 @@ namespace JetSkiRivals.Net
     /// <summary>Menú LAN provisional (IMGUI, en español): crear sala, buscar, unirme por IP, sala, Listo, iniciar, ping.</summary>
     public partial class LanLobby : MonoBehaviour
     {
-        enum Screen_ { Menu, Solo, Lan, Room, Shop, Settings, Piloto, Controls, Logros, Misiones }
+        enum Screen_ { Menu, Solo, Lan, Room, Shop, Settings, Piloto, Controls, Logros, Misiones, Jugar }
         Screen_ screen = Screen_.Menu;
         string alias, ip = "192.168.0.10", portText = NetProtocol.DefaultGamePort.ToString(), roomName, message = "", hostPrefsKey = "alias";
         int colorPref; LanDiscovery discovery; float nextProbe; bool connecting; float connectDeadline;
@@ -58,6 +58,7 @@ namespace JetSkiRivals.Net
                 if (a[i] == "-tab" && i + 1 < a.Length) { shopTab = int.Parse(a[i + 1]); pilotTab = shopTab; } if (a[i] == "-fx" && i + 1 < a.Length) shopFx = int.Parse(a[i + 1]);
                 if (a[i] == "-givecoins" && i + 1 < a.Length) Profile.Give(int.Parse(a[i + 1]));
                 if (a[i] == "-missionclaim") { int t0 = Profile.Coins, t = 0; for (int w = 0; w < 2; w++) for (int k = 0; k < Profile.MissionSlots; k++) t += Profile.ClaimMission(w == 1, k); int b1 = Profile.ClaimBonus(false), b2 = Profile.ClaimBonus(true); Debug.Log($"[JSR] MISIONES cobradas={t} bono_dia={b1} bono_semana={b2} saldo {t0}->{Profile.Coins} pendientes={Profile.MissionsToClaim}"); }
+                if (a[i] == "-menukeys" && i + 1 < a.Length) menuKeys = a[i + 1];
                 if (a[i] == "-missiondone") Profile.DebugFillMissions();   // solo pruebas: deja las misiones de hoy completas y las de la semana a la mitad
                 if (a[i] == "-selftouch") LocalInput.SelfTest();
                 if (a[i] == "-autohost") StartHost();
