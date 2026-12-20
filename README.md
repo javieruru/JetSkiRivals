@@ -19,6 +19,15 @@ Bajá la última versión desde **[Releases](../../releases/latest)**:
 
 > Las versiones de Windows y Android tienen que ser **la misma** para jugar juntos (si no, el juego avisa «Versión incompatible»).
 
+### Unirse a una sala (LAN)
+
+1. El anfitrión toca **CREAR SALA**. Los demás ven la sala en **SALAS EN TU WI-FI** y tocan **ENTRAR** (o escriben la IP y tocan **UNIRME**).
+2. Al anfitrión le aparece una ventana con el **nombre** de quien quiere entrar y dos botones: **ACEPTAR** o **RECHAZAR**. Tiene 30 segundos; si no contesta, se rechaza solo.
+3. Quien pidió ve «esperando que el anfitrión te acepte…» y entra a la sala cuando lo aceptan, o ve el motivo si lo rechazan.
+4. Una sala con bots también se puede entrar: la persona ocupa el lugar de un bot.
+
+En Windows, la primera vez que alguien crea una sala el Firewall pregunta si permite el juego: elegí **redes privadas**. Si no, los demás no la van a ver ni van a poder entrar.
+
 ### Actualizaciones automáticas
 
 Cada sistema tiene su propio paquete en la *release* de este repositorio, con su lista de archivos (SHA-256):

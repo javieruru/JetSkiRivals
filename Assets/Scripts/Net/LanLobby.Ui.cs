@@ -117,10 +117,10 @@ namespace JetSkiRivals.Net
                 int shown = 0;
                 if (discovery != null) foreach (var r in discovery.GetRooms())
                 {
-                    if (shown >= 3) break; shown++; bool open = r.state == "lobby" && r.humans + r.bots < r.slots; string st = r.state == "lobby" ? (open ? "Disponible" : "Llena") : "En partida";
+                    if (shown >= 3) break; shown++; bool open = r.Joinable; string st = r.state == "lobby" ? (open ? "Disponible" : "Llena") : "En partida";   // con bots, la persona ocupa el lugar de un bot
                     var cr = new Rect(ix, cy, iw, 66); UiKit.Card(cr, false, open);
-                    UiKit.Label(new Rect(cr.x + 18, cr.y + 6, iw - 200, 30), r.room, 22, open ? UiKit.White : UiKit.Mute); UiKit.Label(new Rect(cr.x + 18, cr.y + 34, iw - 200, 26), $"{r.mode} · {r.map} · {r.humans}/{r.slots} · {st}" + (r.pingMs >= 0 ? $" · ~{r.pingMs} ms" : ""), 15, UiKit.Mute, TextAnchor.MiddleLeft, false);
-                    if (UiKit.Button(new Rect(cr.xMax - 150, cr.y + 11, 132, 44), "ENTRAR", K.Primary, open, 20)) { ip = r.hostIp; portText = r.port.ToString(); Join(); }
+                    UiKit.Label(new Rect(cr.x + 18, cr.y + 6, iw - 200, 30), r.room, 22, open ? UiKit.White : UiKit.Mute); UiKit.Label(new Rect(cr.x + 18, cr.y + 34, iw - 200, 26), $"{r.mode} · {r.map} · {r.humans + r.bots}/{r.slots}" + (r.bots > 0 ? $" ({r.bots} bots)" : "") + $" · {st}" + (r.pingMs >= 0 ? $" · ~{r.pingMs} ms" : ""), 15, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                    if (UiKit.Button(new Rect(cr.xMax - 150, cr.y + 11, 132, 44), "ENTRAR", K.Primary, open && !connecting, 20)) { ip = r.hostIp; portText = r.port.ToString(); Join(); }
                     cy += 72;
                 }
                 if (shown == 0) { UiKit.Label(new Rect(ix, cy, iw, 40), discovery == null ? "Buscando…" : "No hay salas todavía. Creá una o unite por IP.", 18, UiKit.Mute, TextAnchor.MiddleLeft, false); cy += 46; }

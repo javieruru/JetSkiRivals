@@ -47,11 +47,11 @@ namespace JetSkiRivals.Net
         void Start()
         {
             World.GameAudio.Init();
-            NM.NetworkConfig.ConnectionApproval = true; NM.ConnectionApprovalCallback = Approve;
+            NM.NetworkConfig.ConnectionApproval = true; NM.ConnectionApprovalCallback = Approve; NM.NetworkConfig.ClientConnectionBufferTimeout = JoinNgoSeconds; utp.OnTransportEvent += OnTransportEv;
             NM.OnClientConnectedCallback += OnConnected; NM.OnClientDisconnectCallback += OnDisconnected;
             // Automatización de pruebas: -autohost | -autojoin <ip> | -simdelay <ms> | -autoquit <s> | -alias <x>
             var a = Environment.GetCommandLineArgs();
-            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-verifyfiles") Meta.Updater.ForceVerify = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
+            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-autoaccept") AutoAccept = true; if (a[i] == "-autoreject") AutoReject = true; if (a[i] == "-decidedelay" && i + 1 < a.Length) autoDecideDelay = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-verifyfiles") Meta.Updater.ForceVerify = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
             for (int i = 0; i < a.Length; i++)
             {
                 if (a[i] == "-screen" && i + 1 < a.Length) { if (System.Enum.TryParse(a[i + 1], true, out Screen_ sc)) screen = sc; if (screen == Screen_.Lan) OpenLan(); }   // solo pruebas: abrir una pantalla
@@ -162,7 +162,7 @@ namespace JetSkiRivals.Net
             if (!IPAddress.TryParse(ip.Trim(), out _)) { message = "IP incorrecta. Usá el formato 192.168.0.10"; return; }
             Configure(ip.Trim(), Port(), null);
             NM.NetworkConfig.ConnectionData = Encoding.UTF8.GetBytes(Payload());
-            connecting = true; connectDeadline = Time.realtimeSinceStartup + 8f; message = "Conectando a " + ip + "…";
+            connecting = true; transportUp = false; connectDeadline = Time.realtimeSinceStartup + 8f; message = "Conectando a " + ip + "…";
             if (!NM.StartClient()) { connecting = false; message = "No se pudo iniciar la conexión."; }
         }
 
@@ -182,7 +182,8 @@ namespace JetSkiRivals.Net
             if (RoomState.Instance && RoomState.Instance.Phase.Value != 0) { Deny(res, "La partida ya empezó."); return; }
             if (PlayerSki.Registry.Humans() >= NetProtocol.MaxSlots) { Deny(res, "Sala llena."); return; }   // con bots, la persona reemplaza a un bot
             pending[req.ClientNetworkId] = Encoding.UTF8.GetString(req.Payload);
-            res.Approved = true; res.CreatePlayerObject = true; res.Position = SlotPos(0); res.Rotation = Quaternion.identity;
+            res.CreatePlayerObject = true; res.Position = SlotPos(0); res.Rotation = Quaternion.identity;
+            int.TryParse(p.Length > 2 ? p[2] : "0", out int plat); AskHost(req.ClientNetworkId, p[1], plat, res);   // queda pendiente hasta que el anfitrión toque ACEPTAR o RECHAZAR
         }
         static void Deny(NetworkManager.ConnectionApprovalResponse r, string why) { r.Approved = false; r.Reason = why; }
         static Vector3 SlotPos(int i) => new Vector3(-6f + i * 4f, 0.4f, -2f);
@@ -218,7 +219,7 @@ namespace JetSkiRivals.Net
             if (NM.IsServer) { Log("DESCONECTADO " + id); Invoke(nameof(RebalanceLater), 0.6f); return; }
             // cliente: perdió al anfitrión o fue rechazado
             string reason = NM.DisconnectReason;
-            connecting = false; message = !string.IsNullOrEmpty(reason) ? reason : (screen == Screen_.Room ? "Se perdió la conexión con el anfitrión. Volviste al menú LAN." : "No se pudo conectar: verificá la IP y que ambos estén en la misma red Wi-Fi.");
+            transportUp = false; connecting = false; message = !string.IsNullOrEmpty(reason) ? reason : (screen == Screen_.Room ? "Se perdió la conexión con el anfitrión. Volviste al menú LAN." : "No se pudo conectar: verificá la IP y que ambos estén en la misma red Wi-Fi.");
             Leave(false);
         }
 
@@ -228,7 +229,7 @@ namespace JetSkiRivals.Net
         public void Leave(bool keepMessage = true)
         {
             if (NM.IsListening || connecting) NM.Shutdown();
-            CancelInvoke(nameof(PracticeGo)); discovery?.Dispose(); discovery = null; connecting = false; pending.Clear(); pingSvc?.Tracker.Clear();
+            CancelInvoke(nameof(PracticeGo)); discovery?.Dispose(); discovery = null; connecting = false; transportUp = false; joinReqs.Clear(); pending.Clear(); pingSvc?.Tracker.Clear();
             bool wasPractice = practice; practice = false; NM.NetworkConfig.NetworkTransport = utp;
             screen = wasPractice ? Screen_.Menu : Screen_.Lan; if (keepMessage) message = "";
         }
@@ -246,7 +247,8 @@ namespace JetSkiRivals.Net
         void Update()
         {
             { int ph = RoomState.Instance != null && InSession ? RoomState.Instance.Phase.Value : -1; if (ph != lastPhaseSeen) { if (ph == 1) LocalInput.CalibrateTilt(); lastPhaseSeen = ph; } }
-            if (connecting && Time.realtimeSinceStartup > connectDeadline) { message = "Tiempo agotado. Revisá la IP, el puerto y que el anfitrión tenga la sala abierta."; connecting = false; NM.Shutdown(); }
+            if (connecting && Time.realtimeSinceStartup > connectDeadline) { message = transportUp ? "El anfitrión no te respondió a tiempo. Pedile que te acepte y probá de nuevo." : "Tiempo agotado. Revisá la IP y el puerto, que la sala siga abierta y que el Firewall de Windows deje pasar el juego (redes privadas)."; connecting = false; transportUp = false; NM.Shutdown(); }
+            UpdateJoinRequests();
             if (Keyboard.current != null) { if (Keyboard.current.tabKey.wasPressedThisFrame) showScoreboard = !showScoreboard; if (Keyboard.current.escapeKey.wasPressedThisFrame && screen == Screen_.Room) LocalInput.Blocked = !LocalInput.Blocked; }
             if (screen == Screen_.Lan && discovery != null && Time.realtimeSinceStartup > nextProbe) { nextProbe = Time.realtimeSinceStartup + NetProtocol.DiscoveryIntervalSeconds; discovery.Probe_(); }
             if (InSession && NM.IsServer && !practice && !_autoBotsDone && RoomState.Instance != null) { _autoBotsDone = true; if (_autoFill) bots.Rebalance(); else for (int i = 0; i < _autoBots; i++) bots.AddBot(BotDifficulty.Normal); }
@@ -283,7 +285,8 @@ namespace JetSkiRivals.Net
             Styles(); GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             float W = UnityEngine.Screen.width / scale, H = UnityEngine.Screen.height / scale;
             bool updModal = screen != Screen_.Room && !InSession && Updater.ModalOn;   // ventana central de actualización
-            bool modal = UI.UiKit.EditorOpen || updModal;   // teclado o ventana abiertos: lo de abajo solo se dibuja, no recibe toques
+            bool askModal = joinReqs.Count > 0 && screen == Screen_.Room && InSession;   // pedido de unión: ventana central para el anfitrión
+            bool modal = UI.UiKit.EditorOpen || updModal || askModal;   // teclado o ventana abiertos: lo de abajo solo se dibuja, no recibe toques
             if (!modal || Event.current.type == EventType.Repaint)
             {
                 if (LocalInput.IsTouchDevice) DrawTouch();
@@ -291,6 +294,7 @@ namespace JetSkiRivals.Net
                 if (!string.IsNullOrEmpty(message)) UI.UiKit.Pill(new Rect(W / 2 - Mathf.Min(W - 40, 900) / 2, H - 62, Mathf.Min(W - 40, 900), 46), message, 20, new Color(1f, .9f, .4f));
             }
             UI.UiKit.DrawEditor(W, H);
+            if (askModal) DrawJoinRequests(W, H);
             if (updModal) UpdateModal(W, H);
         }
 
