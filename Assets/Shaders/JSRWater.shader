@@ -60,6 +60,9 @@ Shader "JetSkiRivals/Agua"
                 float3 refl = JSRSkyGradient(R);
                 float3 H = normalize(L + V); float nh = saturate(dot(N, H));
                 refl += lc * (1.0 + _JSRNight * 7.0) * (pow(nh, 700.0) * 6.0 + pow(nh, 70.0) * 0.35);
+                // destellos puntuales (como purpurina) en las olas que miran al sol/luna
+                float gl = JSRNoise(wp.xz * 4.2 + float2(t * 1.1, -t * 0.7)) * JSRNoise(wp.xz * 9.0 - t * 0.9);
+                refl += lc * (1.0 + _JSRNight * 4.0) * pow(saturate(gl * 1.7), 6.0) * pow(nh, 12.0) * 3.0 * saturate(1.2 - dist / 120.0);
                 // color del cuerpo del agua: más claro en crestas y a contraluz (subsuperficie)
                 float amp = max(_JSRWaveAmp, 0.05);
                 float hn = IN.h / (0.9 * amp);
@@ -71,6 +74,9 @@ Shader "JetSkiRivals/Agua"
                 // espuma en crestas
                 float n = JSRFbm(wp.xz * 0.55 + t * float2(0.15, -0.1));
                 float foam = smoothstep(0.26, 0.55, hn) * smoothstep(0.38, 0.72, n) * _FoamAmount * saturate(1.2 - dist / 220.0);
+                // vetas largas de espuma que arrastra el viento
+                float streak = smoothstep(0.58, 0.84, JSRFbm(wp.xz * float2(0.035, 0.42) + t * float2(0.05, 0.02))) * smoothstep(-0.1, 0.4, hn) * 0.24 * saturate(1.1 - dist / 170.0);
+                foam = max(foam, streak * _FoamAmount);
                 col = lerp(col, (0.55 + 0.45 * day) * float3(0.95, 0.98, 1.0) * max(lc, 0.25), saturate(foam));
                 // niebla atmosférica hacia el color del horizonte (con el halo del sol)
                 float fogf = 1.0 - exp(-pow(dist * _JSRFog, 2.0));

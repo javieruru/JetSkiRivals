@@ -21,11 +21,28 @@ namespace JetSkiRivals.Net
 
         static void Dot(Vector2 p, float size, Color c) { var old = GUI.color; GUI.color = c; GUI.DrawTexture(new Rect(p.x - size / 2, p.y - size / 2, size, size), Texture2D.whiteTexture); GUI.color = old; }
 
+        /// <summary>Rayas blancas que salen de los bordes hacia el centro cuando vas muy rápido (más con turbo): sensación de velocidad. No tapan el centro de la pantalla.</summary>
+        void DrawSpeedLines(float W, float H, float kmh, bool turbo)
+        {
+            if (Event.current.type != EventType.Repaint) return; float k = Mathf.Clamp01((kmh - 62f) / 50f) * (turbo ? 1f : .75f); if (k <= .02f) return;
+            var old = GUI.matrix; var oldc = GUI.color; var c = new Vector3(W / 2f, H / 2f, 0f); float R = Mathf.Sqrt(W * W + H * H) * .5f; int n = 26;
+            for (int i = 0; i < n; i++)
+            {
+                float seed = i * 12.9898f, ang = (i / (float)n) * 360f + Mathf.Sin(seed) * 6f; float ph = (Time.unscaledTime * (1.6f + (i % 5) * .35f) + (seed * 7.13f % 1f + 1f)) % 1f;
+                float r0 = R * (.58f + .42f * ph * ph), len = R * (.10f + .12f * k) * (.6f + (i % 3) * .25f);
+                GUI.matrix = old * Matrix4x4.TRS(c, Quaternion.Euler(0, 0, ang), Vector3.one); GUI.color = new Color(1f, 1f, 1f, k * .22f * (1f - ph * .5f));
+                GUI.DrawTexture(new Rect(r0, -1.2f, len, 2.4f), Texture2D.whiteTexture);
+            }
+            GUI.matrix = old; GUI.color = oldc;
+        }
+
         /// <summary>HUD de carrera: no tapa el centro de la pantalla. Posición, vueltas, tiempos, velocidad/turbo, minimapa y flecha a la próxima puerta.</summary>
         void DrawRound(float W, float H, List<PlayerSki> skis, PlayerSki me)
         {
             var rs = RoomState.Instance; if (rs == null) return; TrackData.Build();
             int laps = Mathf.Max(1, rs.Laps.Value), N = TrackData.GateCount; double now = NM.ServerTime.Time;
+            if (LocalInput.LookBack || LocalInput.ForceLookBack) UiKit.Label(new Rect(W / 2 - 130, 92, 260, 26), "◄  MIRANDO ATRÁS", 17, UiKit.Gold, TextAnchor.MiddleCenter, true);
+            else if (me != null) DrawSpeedLines(W, H, me.SpeedKmh, me.TurboOn.Value);
             var order = new List<PlayerSki>(skis); order.Sort((a, b) => (a.RaceRank.Value == 0 ? 9 : a.RaceRank.Value).CompareTo(b.RaceRank.Value == 0 ? 9 : b.RaceRank.Value));
             // --- posición y clasificación (arriba a la izquierda) ---
             float y = 14;

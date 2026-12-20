@@ -51,7 +51,7 @@ namespace JetSkiRivals.Net
             NM.OnClientConnectedCallback += OnConnected; NM.OnClientDisconnectCallback += OnDisconnected;
             // Automatización de pruebas: -autohost | -autojoin <ip> | -simdelay <ms> | -autoquit <s> | -alias <x>
             var a = Environment.GetCommandLineArgs();
-            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-autoaccept") AutoAccept = true; if (a[i] == "-autoreject") AutoReject = true; if (a[i] == "-decidedelay" && i + 1 < a.Length) autoDecideDelay = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-verifyfiles") Meta.Updater.ForceVerify = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
+            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-lookback") LocalInput.ForceLookBack = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-autoaccept") AutoAccept = true; if (a[i] == "-autoreject") AutoReject = true; if (a[i] == "-decidedelay" && i + 1 < a.Length) autoDecideDelay = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-verifyfiles") Meta.Updater.ForceVerify = true; if (a[i] == "-fps") World.Settings.ShowFps = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
             for (int i = 0; i < a.Length; i++)
             {
                 if (a[i] == "-screen" && i + 1 < a.Length) { if (System.Enum.TryParse(a[i + 1], true, out Screen_ sc)) screen = sc; if (screen == Screen_.Lan) OpenLan(); }   // solo pruebas: abrir una pantalla
@@ -135,10 +135,19 @@ namespace JetSkiRivals.Net
             if (!NM.StartHost()) { message = "No se pudo iniciar la práctica."; practice = false; NM.NetworkConfig.NetworkTransport = utp; return; }
             bots.Mode = BotMode.Manual; bots.DefaultDifficulty = pDiff;
             for (int i = 0; i < nBots; i++) bots.AddBot(pDiff, true);
-            practiceBots = nBots; screen = Screen_.Room; Invoke(nameof(PracticeGo), 1.2f); Log($"PRACTICA {nBots} bots sin red, power-ups {(pItems && nBots > 0 ? "SÍ" : "NO")}");
+            practiceBots = nBots; screen = Screen_.Room; practiceTries = 0; Invoke(nameof(PracticeGo), .15f); Log($"PRACTICA {nBots} bots sin red, power-ups {(pItems && nBots > 0 ? "SÍ" : "NO")}");
         }
         int practiceBots;
-        void PracticeGo() { if (NM.IsListening && RoomState.Instance) { RoomState.Instance.Laps.Value = pLaps; RoomState.Instance.TimeOfDay.Value = World.Settings.Tod; RoomState.Instance.ItemsOn.Value = pItems && practiceBots > 0; RoomState.Instance.ServerStart(); } }
+        int practiceTries; float exitArmedUntil;
+        /// <summary>Arranca la práctica apenas están todas las motos (la mía y los bots) y la sala. Antes esperaba 1,2 s fijos: se veía el muelle y, en un celular lento, a veces ni arrancaba. Ahora reintenta cada 0,1 s (hasta 8 s) y entonces las pone en la parrilla.</summary>
+        void PracticeGo()
+        {
+            if (!NM.IsListening) return;
+            var rs = RoomState.Instance; bool ready = rs != null && rs.IsSpawned && PlayerSki.Registry.Humans() >= 1 && PlayerSki.Registry.Bots() >= practiceBots;
+            if (!ready && ++practiceTries < 80) { Invoke(nameof(PracticeGo), .1f); return; }
+            if (rs == null) return;
+            rs.Laps.Value = pLaps; rs.TimeOfDay.Value = World.Settings.Tod; rs.ItemsOn.Value = pItems && practiceBots > 0; rs.ServerStart();
+        }
 
         void StartHostInternal(bool _)
         {
@@ -294,8 +303,20 @@ namespace JetSkiRivals.Net
                 if (!string.IsNullOrEmpty(message)) UI.UiKit.Pill(new Rect(W / 2 - Mathf.Min(W - 40, 900) / 2, H - 62, Mathf.Min(W - 40, 900), 46), message, 20, new Color(1f, .9f, .4f));
             }
             UI.UiKit.DrawEditor(W, H);
+            if (World.Settings.ShowFps) DrawFps(W);
             if (askModal) DrawJoinRequests(W, H);
             if (updModal) UpdateModal(W, H);
+        }
+
+        float fpsAvg = 60f;
+        /// <summary>Cuadros por segundo (promedio suave), arriba a la derecha, si está activado en Ajustes: sirve para elegir la calidad gráfica.</summary>
+        void DrawFps(float W)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            float dt = Time.unscaledDeltaTime; if (dt > 0f) fpsAvg = Mathf.Lerp(fpsAvg, 1f / dt, .05f);
+            int f = Mathf.RoundToInt(fpsAvg); var c = f >= 50 ? UI.UiKit.Good : f >= 28 ? UI.UiKit.Gold : UI.UiKit.Bad;
+            var fr = LocalInput.IsTouchDevice && screen == Screen_.Room ? new Rect(W / 2 + 158, 14, 110, 22) : new Rect(W - 130, -2, 118, 22);   // en el celular, en carrera, el botón SALIR ocupa la esquina: va al lado del panel de vuelta
+            UI.UiKit.Label(fr, f + " FPS", 15, c, fr.x > W / 2 ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight);   // pegado al borde de arriba: no tapa la píldora de monedas del menú ni el HUD de la carrera
         }
 
         void UpdateMusic()
@@ -345,8 +366,10 @@ namespace JetSkiRivals.Net
                 if (GUI.Button(new Rect(W - 100, 56, 86, 44), "Tabla")) showScoreboard = !showScoreboard;
                 if (LocalInput.IsTouchDevice && UI.UiKit.Button(new Rect(W - 310, 56, 200, 44), "CONTROL: " + LocalInput.SchemeNames[LocalInput.Scheme], K.Ghost, true, 15)) { LocalInput.Scheme = (LocalInput.Scheme + 1) % LocalInput.SchemeNames.Length; LocalInput.CalibrateTilt(); }
                 var exitR = LocalInput.IsTouchDevice ? new Rect(W - 206, 8, 192, 42) : new Rect(W - 190, H - 60, 180, 48);   // en el celular va arriba: abajo tapaba TURBO/GAS
-                if (practice) { if (GUI.Button(exitR, "SALIR AL MENÚ")) Leave(); }
-                else if (host && GUI.Button(exitR, "VOLVER AL MUELLE")) rs.ServerBackToPier();
+                // salir pide confirmación: un toque sin querer en la carrera no te saca ni manda a todos al muelle
+                bool armed = Time.unscaledTime < exitArmedUntil;
+                if (practice) { if (GUI.Button(exitR, armed ? "¿SEGURO? TOCÁ OTRA VEZ" : "SALIR AL MENÚ")) { if (armed) Leave(); else exitArmedUntil = Time.unscaledTime + 3f; } }
+                else if (host && GUI.Button(exitR, armed ? "¿SEGURO? TOCÁ OTRA VEZ" : "VOLVER AL MUELLE")) { if (armed) { exitArmedUntil = 0; rs.ServerBackToPier(); } else exitArmedUntil = Time.unscaledTime + 3f; }
             }
         }
 

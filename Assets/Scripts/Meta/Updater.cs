@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -11,8 +13,10 @@ using UnityEngine.Networking;
 namespace JetSkiRivals.Meta
 {
     /// <summary>Actualizaciones desde GitHub (repositorio público). Al abrir el juego mira la última «release»; si su versión es más nueva, compara TODOS los archivos
-    /// del juego contra el manifiesto de la release (SHA-256) y, si hay diferencias, muestra «PULSÁ ACÁ PARA ACTUALIZAR».
-    /// Windows: baja un .zip, lo descomprime, cierra el juego, copia los archivos nuevos y lo vuelve a abrir. Android: abre la descarga del APK (JetSkiRivals-Android.apk).
+    /// del juego contra el manifiesto de la release (SHA-256) y, si hay diferencias, muestra la ventana «ACTUALIZAR AHORA».
+    /// Windows: el manifiesto lista TODOS los archivos y carpetas de la versión; el juego baja SOLO los archivos que faltan o son distintos (pidiendo a GitHub, con «Range»,
+    /// justo esas partes del .zip), los deja en una carpeta temporal, se cierra, copia lo nuevo y se vuelve a abrir. Si GitHub no aceptara pedidos por partes (o algo falla),
+    /// baja el .zip entero como respaldo. Android: baja el APK (JetSkiRivals-Android.apk) y abre el instalador.
     /// Cada sistema usa sus propios archivos de la release: JetSkiRivals-Windows.zip + manifest-windows.json, o JetSkiRivals-Android.apk + manifest-android.json.</summary>
     public class Updater : MonoBehaviour
     {
@@ -28,10 +32,24 @@ namespace JetSkiRivals.Meta
 
         [Serializable] class AssetInfo { public string name; public long size; public string browser_download_url; }
         [Serializable] class Release { public string tag_name; public string html_url; public AssetInfo[] assets; }
-        [Serializable] class FileEntry { public string p; public long s; public string h; }
-        [Serializable] class Manifest { public string version; public string zipSha; public string apkSha; public FileEntry[] files; }
+        /// <summary>p = ruta · s = tamaño · h = SHA-256 · o, c, m, l = dónde está dentro del .zip (desplazamiento del encabezado local, bytes comprimidos, método 0/8, largo del encabezado).</summary>
+        [Serializable] class FileEntry { public string p; public long s; public string h; public long o, c; public int m, l; }
+        [Serializable] class Manifest { public string version; public string zipSha; public long zipSize; public string apkSha; public string[] dirs; public FileEntry[] files; }
+        class Bad { public FileEntry e; public string why; }   // un archivo que falta o es distinto (e == null: el APK entero)
 
         static Updater inst; static AssetInfo pack; static Manifest man; static bool busy;
+        static List<FileEntry> toGet = new List<FileEntry>();   // archivos que faltan o son distintos (Windows)
+        public static long NeedBytes; public static int NewFiles;   // lo que hay que bajar (bytes comprimidos) y cuántos de los archivos son nuevos
+        /// <summary>«7 archivos (2 nuevos) · 12,4 MB»: lo que se va a bajar (solo Windows).</summary>
+        public static string NeedText
+        {
+            get
+            {
+                if (IsAndroid || toGet.Count == 0) return "";
+                string size = NeedBytes < 1048576 ? Math.Max(1, NeedBytes / 1024) + " KB" : (NeedBytes / 1048576.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " MB";
+                return $"{toGet.Count} archivo{(toGet.Count == 1 ? "" : "s")}" + (NewFiles > 0 ? $" ({NewFiles} nuevo{(NewFiles == 1 ? "" : "s")})" : "") + " · " + size;
+            }
+        }
         public static string LocalVersion => VersionOverride ?? Application.version;
         static bool IsAndroid => Application.platform == RuntimePlatform.Android;
         static string PackName => IsAndroid ? "JetSkiRivals-Android.apk" : "JetSkiRivals-Windows.zip";
@@ -83,6 +101,7 @@ namespace JetSkiRivals.Meta
             if (!newer && !verify) { State = St.UpToDate; Status = $"Tenés la última versión ({LocalVersion})."; busy = false; yield break; }
 
             AssetInfo manAsset = null; foreach (var a in rel.assets) { if (a.name == PackName) pack = a; else if (a.name == ManName) manAsset = a; }
+            if (IsAndroid && (pack == null || manAsset == null)) { State = St.UpToDate; Status = $"La versión {LatestVersion} es solo para Windows: todavía no hay un APK nuevo."; Log(Status); busy = false; yield break; }   // un release sin APK no es un error en el celular
             if (pack == null || manAsset == null) { State = St.Error; Status = $"La versión {LatestVersion} no trae los archivos para {(IsAndroid ? "Android" : "Windows")} ({PackName})."; Log("ERROR " + Status); busy = false; yield break; }
             using (var rq = UnityWebRequest.Get(manAsset.browser_download_url))
             {
@@ -96,29 +115,30 @@ namespace JetSkiRivals.Meta
             while (!task.IsCompleted) { Progress = prog; yield return null; }
             if (task.IsFaulted) { State = St.Error; Status = "No pude verificar los archivos: " + task.Exception?.GetBaseException().Message; Log("ERROR " + Status); busy = false; yield break; }
             var diff = task.Result; Differences = diff.Count; Progress = 1;
-            foreach (var d in diff.GetRange(0, Math.Min(8, diff.Count))) Log("distinto: " + d);
-            if (diff.Count == 0) { State = St.UpToDate; Status = newer ? $"La versión {LatestVersion} tiene exactamente tus mismos archivos: no hace falta actualizar." : "Todos los archivos del juego están correctos."; }
+            toGet = diff.Where(b => b.e != null).Select(b => b.e).ToList(); NewFiles = diff.Count(b => b.why == "falta"); NeedBytes = toGet.Sum(e => e.s == 0 ? 0 : (e.c > 0 ? e.c : e.s));
+            foreach (var d in diff.GetRange(0, Math.Min(8, diff.Count))) Log("distinto: " + (d.e != null ? d.e.p : "APK") + " (" + d.why + ")");
+            if (diff.Count == 0) { State = St.UpToDate; Status = newer ? $"La versión {LatestVersion} tiene exactamente tus mismos archivos: no hace falta actualizar." : $"Versión {LocalVersion} · todos los archivos están correctos."; }
             else { State = St.Available; Status = newer ? $"¡Hay una versión nueva ({LatestVersion})!" : $"Hay {diff.Count} archivo(s) distintos o dañados."; }
-            Log($"resultado={State} diferencias={diff.Count}"); busy = false; if (AutoApply && State == St.Available) Apply();
+            Log($"resultado={State} diferencias={diff.Count} nuevos={NewFiles} bytes={NeedBytes}"); busy = false; if (AutoApply && State == St.Available) Apply();
         }
 
-        /// <summary>Lista de archivos que faltan o son distintos a los de la release (en un hilo aparte).</summary>
-        static List<string> Verify(bool android, string dataPath, Manifest m, Action<float> progress)
+        /// <summary>Archivos que faltan o son distintos a los de la release (en un hilo aparte). Recorre TODA la lista del manifiesto: un archivo nuevo de la versión aparece como «falta».</summary>
+        static List<Bad> Verify(bool android, string dataPath, Manifest m, Action<float> progress)
         {
-            var bad = new List<string>();
+            var bad = new List<Bad>();
             if (android)   // el APK instalado (base.apk) contra el APK de la release
             {
-                string apk = dataPath; if (string.IsNullOrEmpty(m.apkSha) || !File.Exists(apk)) { bad.Add("APK"); return bad; }
-                if (!string.Equals(Sha256(apk, progress), m.apkSha, StringComparison.OrdinalIgnoreCase)) bad.Add("JetSkiRivals.apk");
+                string apk = dataPath; if (string.IsNullOrEmpty(m.apkSha) || !File.Exists(apk)) { bad.Add(new Bad { why = "APK" }); return bad; }
+                if (!string.Equals(Sha256(apk, progress), m.apkSha, StringComparison.OrdinalIgnoreCase)) bad.Add(new Bad { why = "distinto" });
                 return bad;
             }
             string root = Path.GetDirectoryName(dataPath); int n = 0;
             foreach (var f in m.files)
             {
                 string path = Path.Combine(root, f.p.Replace('/', Path.DirectorySeparatorChar)); n++; progress?.Invoke(n / (float)m.files.Length);
-                if (!File.Exists(path)) { bad.Add(f.p + " (falta)"); continue; }
-                if (new FileInfo(path).Length != f.s) { bad.Add(f.p + " (tamaño)"); continue; }
-                if (!string.Equals(Sha256(path), f.h, StringComparison.OrdinalIgnoreCase)) bad.Add(f.p + " (distinto)");
+                if (!File.Exists(path)) { bad.Add(new Bad { e = f, why = "falta" }); continue; }
+                if (new FileInfo(path).Length != f.s) { bad.Add(new Bad { e = f, why = "tamaño" }); continue; }
+                if (!string.Equals(Sha256(path), f.h, StringComparison.OrdinalIgnoreCase)) bad.Add(new Bad { e = f, why = "distinto" });
             }
             return bad;
         }
@@ -173,6 +193,16 @@ namespace JetSkiRivals.Meta
 #endif
         }
 
+        static bool partOk, fullOk;
+
+        /// <summary>¿Conviene bajar solo los archivos distintos? Sí si el manifiesto sabe dónde está cada uno dentro del .zip y son bastante menos que el .zip entero.</summary>
+        static bool CanPartial()
+        {
+            if (IsAndroid || man == null || pack == null || toGet.Count == 0 || toGet.Count > 300) return false;
+            foreach (var e in toGet) if (e.s > 0 && (e.l <= 0 || e.c <= 0)) return false;   // manifiesto viejo (sin posiciones)
+            long zipSize = man.zipSize > 0 ? man.zipSize : pack.size; return zipSize <= 0 || NeedBytes < zipSize * 0.7;
+        }
+
         IEnumerator ApplyWindows()
         {
             busy = true; State = St.Downloading; Progress = 0; string root = Path.GetDirectoryName(Application.dataPath);
@@ -184,7 +214,84 @@ namespace JetSkiRivals.Meta
             }
             catch (Exception e) { Fail("No puedo escribir en la carpeta del juego (" + root + "). Movelo a una carpeta tuya (Escritorio, Documentos) e intentá de nuevo."); Log("ERROR " + e.Message); yield break; }
 
-            Status = "Descargando la versión " + LatestVersion + "…"; Log("descargando " + pack.browser_download_url);
+            bool ok = false;
+            if (CanPartial())   // solo los archivos que faltan o son distintos
+            {
+                Log($"descargando SOLO los archivos distintos: {NeedText}"); yield return DownloadParts(tmp, neu); ok = partOk;
+                if (!ok) { Log("no pude bajar por partes: bajo el juego entero"); try { if (Directory.Exists(neu)) Directory.Delete(neu, true); } catch { } Progress = 0; }
+            }
+            if (!ok) { yield return DownloadFull(tmp, zip, neu); ok = fullOk; if (!ok) yield break; }   // si falla, DownloadFull ya mostró el error
+
+            try { if (man.dirs != null) foreach (var d in man.dirs) Directory.CreateDirectory(Path.Combine(neu, d.Replace('/', Path.DirectorySeparatorChar))); }   // carpetas nuevas (aunque estén vacías)
+            catch (Exception e) { Log("carpetas: " + e.Message); }
+            Progress = .97f;
+            string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, bat = Path.Combine(tmp, "actualizar.bat"); int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+            var sb = new StringBuilder();
+            sb.AppendLine("@echo off"); sb.AppendLine("chcp 65001 >nul"); sb.AppendLine(":esperar");
+            sb.AppendLine($"tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul"); sb.AppendLine("if not errorlevel 1 ( ping -n 2 127.0.0.1 >nul & goto esperar )");
+            sb.AppendLine($"robocopy \"{neu}\" \"{root}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul");
+            sb.AppendLine($"start \"\" \"{exe}\""); sb.AppendLine($"rmdir /s /q \"{neu}\""); sb.AppendLine($"del \"{zip}\" 2>nul");
+            File.WriteAllText(bat, sb.ToString(), new UTF8Encoding(false));
+            Status = "Listo. Reiniciando el juego con la versión nueva…"; State = St.Done; Progress = 1f; Log($"aplicando: bat={bat} pid={pid}");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c \"\"{bat}\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = tmp });
+            yield return new WaitForSecondsRealtime(.8f); Application.Quit();
+        }
+
+        /// <summary>Pide a GitHub (cabecera Range) solo los bytes de cada archivo distinto dentro del .zip, los descomprime en «nuevo» y comprueba su SHA-256. partOk = true si todo salió bien.</summary>
+        IEnumerator DownloadParts(string tmp, string neu)
+        {
+            partOk = false; string part = Path.Combine(tmp, "parte.bin"); long total = Math.Max(1, NeedBytes), done = 0; int i = 0, n = toGet.Count;
+            foreach (var e in toGet)
+            {
+                i++; string dest = Path.Combine(neu, e.p.Replace('/', Path.DirectorySeparatorChar)), nm = Path.GetFileName(e.p);
+                if (e.s == 0) { try { Directory.CreateDirectory(Path.GetDirectoryName(dest)); File.WriteAllBytes(dest, new byte[0]); } catch (Exception ex) { Log("vacío " + e.p + ": " + ex.Message); yield break; } continue; }
+                bool good = false; var entry = e;
+                for (int attempt = 1; attempt <= 2 && !good; attempt++)
+                {
+                    Status = $"Descargando archivo {i} de {n}: {nm}"; try { if (File.Exists(part)) File.Delete(part); } catch { }
+                    long a = entry.o + entry.l, b = a + entry.c - 1, code = 0; bool netOk = false;
+                    using (var rq = new UnityWebRequest(pack.browser_download_url, "GET") { downloadHandler = new DownloadHandlerFile(part) { removeFileOnAbort = true } })
+                    {
+                        rq.SetRequestHeader("User-Agent", "JetSkiRivals"); rq.SetRequestHeader("Range", $"bytes={a}-{b}"); var op = rq.SendWebRequest(); ulong lastB = 0; float lastMove = Time.realtimeSinceStartup;
+                        while (!op.isDone)
+                        {
+                            if (rq.responseCode == 200) rq.Abort();   // 200 = el servidor ignoró el Range (mandaría todo el .zip)
+                            if (rq.downloadedBytes != lastB) { lastB = rq.downloadedBytes; lastMove = Time.realtimeSinceStartup; } else if (Time.realtimeSinceStartup - lastMove > 30f) { Log($"{entry.p}: 30 s sin recibir datos"); rq.Abort(); }   // conexión colgada
+                            Progress = Mathf.Clamp01((done + (long)rq.downloadedBytes) / (float)total) * .88f; yield return null;
+                        }
+                        code = rq.responseCode; netOk = rq.result == UnityWebRequest.Result.Success;
+                    }
+                    if (!netOk || code != 206) { Log($"{entry.p}: pedido de partes → código {code}"); if (code == 200 || code == 416) yield break; continue; }
+                    long got = File.Exists(part) ? new FileInfo(part).Length : -1; if (got != entry.c) { Log($"{entry.p}: llegaron {got} bytes y esperaba {entry.c}"); continue; }
+                    var t = Task.Run(() => Inflate(part, dest, entry.m)); while (!t.IsCompleted) yield return null;
+                    if (t.IsFaulted) { Log($"{entry.p}: no pude descomprimir: {t.Exception?.GetBaseException().Message}"); continue; }
+                    if (!string.Equals(t.Result, entry.h, StringComparison.OrdinalIgnoreCase)) { Log($"{entry.p}: el SHA-256 no coincide"); continue; }
+                    good = true;
+                }
+                if (!good) yield break;
+                done += e.c; Progress = Mathf.Clamp01(done / (float)total) * .88f;
+            }
+            try { if (File.Exists(part)) File.Delete(part); } catch { }
+            Status = "Comprobando la descarga…"; Progress = .9f; partOk = true;
+        }
+
+        /// <summary>Descomprime los bytes de una entrada del .zip (método 8 = deflate, 0 = sin comprimir) y devuelve el SHA-256 del archivo resultante.</summary>
+        static string Inflate(string part, string dest, int method)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            using (var inp = File.OpenRead(part)) using (var outp = File.Create(dest))
+            {
+                if (method == 8) { using (var ds = new DeflateStream(inp, CompressionMode.Decompress)) ds.CopyTo(outp, 1 << 20); }
+                else inp.CopyTo(outp, 1 << 20);
+            }
+            return Sha256(dest);
+        }
+
+        /// <summary>Respaldo: baja el .zip entero, comprueba su SHA-256 y lo descomprime en «nuevo». fullOk = false si falló (ya se mostró el error).</summary>
+        IEnumerator DownloadFull(string tmp, string zip, string neu)
+        {
+            fullOk = false; State = St.Downloading; Status = "Descargando la versión " + LatestVersion + "…"; Log("descargando " + pack.browser_download_url);
+            try { if (!Directory.Exists(tmp)) Directory.CreateDirectory(tmp); } catch { }
             using (var rq = new UnityWebRequest(pack.browser_download_url, "GET") { downloadHandler = new DownloadHandlerFile(zip) { removeFileOnAbort = true } })
             {
                 rq.SetRequestHeader("User-Agent", "JetSkiRivals"); var op = rq.SendWebRequest();
@@ -194,20 +301,9 @@ namespace JetSkiRivals.Meta
             State = St.Working; Status = "Comprobando la descarga…"; Progress = .80f; float prog = 0; var t1 = Task.Run(() => Sha256(zip, p => prog = p));
             while (!t1.IsCompleted) { Progress = .80f + prog * .08f; yield return null; }
             if (t1.IsFaulted || (!string.IsNullOrEmpty(man.zipSha) && !string.Equals(t1.Result, man.zipSha, StringComparison.OrdinalIgnoreCase))) { Fail("La descarga llegó dañada (no coincide el SHA-256). Probá de nuevo."); yield break; }
-            Status = "Descomprimiendo…"; Progress = .90f; var t2 = Task.Run(() => System.IO.Compression.ZipFile.ExtractToDirectory(zip, neu)); while (!t2.IsCompleted) yield return null;
+            Status = "Descomprimiendo…"; Progress = .90f; var t2 = Task.Run(() => ZipFile.ExtractToDirectory(zip, neu)); while (!t2.IsCompleted) yield return null;
             if (t2.IsFaulted) { Fail("No pude descomprimir la actualización: " + t2.Exception?.GetBaseException().Message); yield break; }
-
-            Progress = .97f;
-            string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, bat = Path.Combine(tmp, "actualizar.bat"); int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
-            var sb = new StringBuilder();
-            sb.AppendLine("@echo off"); sb.AppendLine("chcp 65001 >nul"); sb.AppendLine(":esperar");
-            sb.AppendLine($"tasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul"); sb.AppendLine("if not errorlevel 1 ( ping -n 2 127.0.0.1 >nul & goto esperar )");
-            sb.AppendLine($"robocopy \"{neu}\" \"{root}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul");
-            sb.AppendLine($"start \"\" \"{exe}\""); sb.AppendLine($"rmdir /s /q \"{neu}\""); sb.AppendLine($"del \"{zip}\"");
-            File.WriteAllText(bat, sb.ToString(), new UTF8Encoding(false));
-            Status = "Listo. Reiniciando el juego con la versión nueva…"; State = St.Done; Progress = 1f; Log($"aplicando: bat={bat} pid={pid}");
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c \"\"{bat}\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = tmp });
-            yield return new WaitForSecondsRealtime(.8f); Application.Quit();
+            fullOk = true;
         }
 
         void Fail(string msg) { State = St.Error; Status = msg; Log("ERROR " + msg); busy = false; }

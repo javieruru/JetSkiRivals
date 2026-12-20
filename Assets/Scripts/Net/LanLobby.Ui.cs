@@ -73,7 +73,24 @@ namespace JetSkiRivals.Net
             if (UiKit.Button(new Rect(x, y, hw, 46), "AJUSTES", K.Ghost, true, 22)) screen = Screen_.Settings;
             if (UiKit.Button(new Rect(x + hw + g, y, hw, 46), "SALIR", K.Ghost, true, 22)) Application.Quit();
             UiKit.Label(new Rect(W - 230, H - 30, 200, 22), "v" + Updater.LocalVersion, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
+            UpdateStatusLine(W, H);
             UiKit.Label(new Rect(x + 4, H - 44, 620, 26), $"Piloto: {alias}   ·   Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 16, UiKit.Mute, TextAnchor.MiddleLeft, false);
+        }
+
+        /// <summary>Línea chica abajo a la derecha del menú: se ve que el juego revisa la versión y los archivos al abrir (y el resultado).</summary>
+        void UpdateStatusLine(float W, float H)
+        {
+            if (Updater.State == Updater.St.Idle || Updater.ModalOn) return;
+            string t; Color c = UiKit.Mute;
+            switch (Updater.State)
+            {
+                case Updater.St.Checking: t = Updater.Status + (Updater.Progress > .01f ? "  " + Mathf.RoundToInt(Updater.Progress * 100f) + " %" : ""); c = UiKit.Cyan; break;
+                case Updater.St.UpToDate: t = Updater.Status; c = UiKit.Good; break;
+                case Updater.St.Error: t = Updater.Status; c = UiKit.Bad; break;
+                case Updater.St.Available: t = Updater.Status; c = UiKit.Gold; break;
+                default: return;
+            }
+            UiKit.Label(new Rect(W - 780, H - 30, 540, 22), t, 14, c, TextAnchor.MiddleRight, false);
         }
 
         // ---------------------------------------------------------------- carrera en solitario
@@ -201,11 +218,12 @@ namespace JetSkiRivals.Net
             float ix = x + pad, iw = 480, cy = y + 14;
             UiKit.Label(new Rect(ix, cy, iw, 54), "AJUSTES", 44, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 58;
             UiKit.Label(new Rect(ix, cy, iw, 22), "ALIAS", 15, UiKit.Mute); cy += 24; alias = UiKit.Field(new Rect(ix, cy, iw, 50), alias, 16, 26, TextAnchor.MiddleLeft, UiKit.FieldMode.Text, "TU ALIAS (nombre en las carreras)"); roomName = "Sala de " + alias; PlayerPrefs.SetString(hostPrefsKey, alias); cy += 62;
-            UiKit.Label(new Rect(ix, cy, iw, 22), "CALIDAD GRÁFICA   ·   PATATA: para celulares lentos", 15, UiKit.Mute); cy += 24; int q = UiKit.Seg(new Rect(ix, cy, iw, 50), Settings.QualityNames, Settings.Quality, 14); if (q != Settings.Quality) { Settings.Quality = q; Settings.ApplyQuality(); } cy += 58;
-            float hw2 = (iw - 14) / 2;
-            UiKit.Label(new Rect(ix, cy, hw2, 22), "PING EN PANTALLA", 15, UiKit.Mute); UiKit.Label(new Rect(ix + hw2 + 14, cy, hw2, 22), "SONIDO", 15, UiKit.Mute); cy += 24;
-            showPingHud = UiKit.Seg(new Rect(ix, cy, hw2, 50), new[] { "NO", "SÍ" }, showPingHud ? 1 : 0, 21) == 1; Settings.ShowPing = showPingHud;
-            bool snd = UiKit.Seg(new Rect(ix + hw2 + 14, cy, hw2, 50), new[] { "NO", "SÍ" }, GameAudio.Enabled ? 1 : 0, 21) == 1; if (snd != GameAudio.Enabled) GameAudio.Enabled = snd; cy += 58;
+            QualityPicker(ix, ref cy, iw);
+            float tw = (iw - 28) / 3;
+            UiKit.Label(new Rect(ix, cy, tw, 22), "PING", 15, UiKit.Mute); UiKit.Label(new Rect(ix + tw + 14, cy, tw, 22), "FPS", 15, UiKit.Mute); UiKit.Label(new Rect(ix + (tw + 14) * 2, cy, tw, 22), "SONIDO", 15, UiKit.Mute); cy += 24;
+            showPingHud = UiKit.Seg(new Rect(ix, cy, tw, 50), new[] { "NO", "SÍ" }, showPingHud ? 1 : 0, 21) == 1; Settings.ShowPing = showPingHud;
+            Settings.ShowFps = UiKit.Seg(new Rect(ix + tw + 14, cy, tw, 50), new[] { "NO", "SÍ" }, Settings.ShowFps ? 1 : 0, 21) == 1;
+            bool snd = UiKit.Seg(new Rect(ix + (tw + 14) * 2, cy, tw, 50), new[] { "NO", "SÍ" }, GameAudio.Enabled ? 1 : 0, 21) == 1; if (snd != GameAudio.Enabled) GameAudio.Enabled = snd; cy += 58;
             UiKit.Label(new Rect(ix, cy, iw, 22), "MÚSICA", 15, UiKit.Mute); cy += 24; int ml = UiKit.Seg(new Rect(ix, cy, iw, 50), new[] { "NO", "BAJA", "MEDIA", "ALTA" }, GameMusic.Level, 20); if (ml != GameMusic.Level) GameMusic.Level = ml; cy += 58;
             UiKit.Label(new Rect(ix, cy, iw, 22), "PROGRESO", 15, UiKit.Mute); cy += 24;
             if (confirmReset && Time.unscaledTime > confirmUntil) confirmReset = false;
@@ -213,23 +231,29 @@ namespace JetSkiRivals.Net
             { if (confirmReset) { Profile.ResetAll(); confirmReset = false; message = "Progreso reiniciado."; } else { confirmReset = true; confirmUntil = Time.unscaledTime + 4f; } }
             if (UiKit.Button(new Rect(ix, y + ph - 66, 200, 48), "← VOLVER", K.Ghost, true, 20)) { PlayerPrefs.Save(); screen = Screen_.Menu; }
 
-            // ---- columna derecha: controles del celular y actualizaciones ----
+            // ---- columna derecha: controles del celular (las actualizaciones no se tocan acá: el juego las revisa solo al abrir) ----
             float rx = ix + iw + 40, rw = pw - pad * 2 - iw - 40, ry = y + 18;
             UiKit.Label(new Rect(rx, ry, rw, 22), "CONTROLES DEL CELULAR", 15, UiKit.Mute); ry += 26;
             var card = new Rect(rx, ry, rw, 104); UiKit.Card(card, false);
             UiKit.Label(new Rect(card.x + 16, card.y + 6, rw - 32, 30), LocalInput.SchemeNames[LocalInput.Scheme], 24, UiKit.Cyan);
             UiKit.Label(new Rect(card.x + 16, card.y + 38, rw - 32, 62), LocalInput.SchemeInfo[LocalInput.Scheme], 14, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true); ry += 112;
             if (UiKit.Button(new Rect(rx, ry, rw, 54), "ELEGIR Y PROBAR CONTROLES", K.Primary, true, 21)) screen = Screen_.Controls; ry += 80;
+        }
 
-            UiKit.Label(new Rect(rx, ry, rw, 22), "ACTUALIZACIONES  ·  github.com/" + Updater.Owner + "/" + Updater.Repo, 15, UiKit.Mute); ry += 26;
-            var uc = new Rect(rx, ry, rw, 150); UiKit.Card(uc, Updater.State == Updater.St.Available);
-            UiKit.Label(new Rect(uc.x + 16, uc.y + 6, rw - 32, 28), "Versión instalada: " + Updater.LocalVersion + (Updater.LatestVersion != "" ? "   ·   en GitHub: " + Updater.LatestVersion : ""), 17, UiKit.White, TextAnchor.MiddleLeft, true, false, false);
-            UiKit.Label(new Rect(uc.x + 16, uc.y + 38, rw - 32, 80), Updater.Status == "" ? "Todavía no se buscaron actualizaciones." : Updater.Status, 15, Updater.State == Updater.St.Error ? UiKit.Bad : Updater.State == Updater.St.Available ? UiKit.Gold : UiKit.Mute, TextAnchor.UpperLeft, false, false, false, true);
-            if (Updater.State == Updater.St.Downloading || Updater.State == Updater.St.Working || Updater.State == Updater.St.Checking) UiKit.Bar(new Rect(uc.x + 16, uc.yMax - 30, rw - 32, 16), Updater.Progress, UiKit.Cyan);
-            ry += 158; float bw = (rw - 12) / 2; bool free = !Updater.IsBusy;
-            if (UiKit.Button(new Rect(rx, ry, bw, 48), "BUSCAR", K.Dark, free, 19)) Updater.CheckNow(false);
-            if (UiKit.Button(new Rect(rx + bw + 12, ry, bw, 48), "VERIFICAR ARCHIVOS", K.Dark, free, 15)) Updater.CheckNow(true); ry += 58;
-            if (Updater.CanApply && UiKit.Button(new Rect(rx, ry, rw, 58), Application.platform == RuntimePlatform.Android ? "DESCARGAR LA ACTUALIZACIÓN" : "ACTUALIZAR AHORA", K.Orange, free, 24)) Updater.Apply();
+        /// <summary>Calidad gráfica: ◄ nombre ► y debajo los 8 niveles (se puede tocar cualquiera). Desde MUY PATATA (celulares viejos) hasta MUY ULTRA (PC muy potente).</summary>
+        void QualityPicker(float ix, ref float cy, float iw)
+        {
+            int n = Settings.QualityNames.Length, q = Settings.Quality;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "CALIDAD GRÁFICA   ·   " + Settings.QualityHints[q], 15, UiKit.Mute); cy += 24;
+            float bw = 56, gap = 8;
+            if (UiKit.Button(new Rect(ix, cy, bw, 50), "◄", K.Dark, q > 0, 22)) q--;
+            if (UiKit.Button(new Rect(ix + iw - bw, cy, bw, 50), "►", K.Dark, q < n - 1, 22)) q++;
+            var mid = new Rect(ix + bw + gap, cy, iw - (bw + gap) * 2, 50); UiKit.Card(mid, false);
+            UiKit.Label(mid, Settings.QualityNames[q], 25, q >= 6 ? UiKit.Orange : q <= 1 ? UiKit.Gold : UiKit.Cyan, TextAnchor.MiddleCenter, true, true); cy += 56;
+            float sw = (iw - (n - 1) * 4) / n;
+            for (int i = 0; i < n; i++) if (UiKit.Button(new Rect(ix + i * (sw + 4), cy, sw, 18), "", i == q ? K.Orange : i < q ? K.Primary : K.Dark, true, 10)) q = i;
+            cy += 28;
+            if (q != Settings.Quality) { Settings.Quality = q; Settings.ApplyQuality(); }
         }
 
         // ---------------------------------------------------------------- ventana de actualización (centro de la pantalla, bloquea todo lo demás)
@@ -237,13 +261,16 @@ namespace JetSkiRivals.Net
         {
             var st = Updater.State; bool started = Updater.ApplyStarted, err = st == Updater.St.Error, done = st == Updater.St.Done, android = Application.platform == RuntimePlatform.Android;
             if (Event.current.type == EventType.Repaint) { var old = GUI.color; GUI.color = new Color(0, 0, 0, .8f); GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture); GUI.color = old; }
-            float pw = Mathf.Min(W - 40, 780), ph = started ? 440 : Updater.CanDismiss ? 400 : 380; var r = new Rect((W - pw) / 2, (H - ph) / 2, pw, ph); UiKit.Panel(r); UiKit.Panel(r);   // dos capas: bien opaca
+            float extra = Updater.NeedText != "" && !android ? 14 : 0, pw = Mathf.Min(W - 40, 780), ph = (started ? 440 : Updater.CanDismiss ? 400 : 380) + extra; var r = new Rect((W - pw) / 2, (H - ph) / 2, pw, ph); UiKit.Panel(r); UiKit.Panel(r);   // dos capas: bien opaca
             float ix = r.x + 36, iw = r.width - 72, cy = r.y + 24;
             UiKit.Label(new Rect(ix, cy, iw, 56), Updater.NewVersion ? "¡HAY UNA VERSIÓN NUEVA!" : "HAY ARCHIVOS DISTINTOS", 46, UiKit.Orange, TextAnchor.MiddleCenter, true, true); cy += 62;
             UiKit.Label(new Rect(ix, cy, iw, 30), Updater.NewVersion ? $"Versión {Updater.LatestVersion}   ·   la tuya es la {Updater.LocalVersion}" : $"{Updater.Differences} archivo(s) no coinciden con la versión {Updater.LatestVersion} de GitHub", 20, UiKit.White, TextAnchor.MiddleCenter, false); cy += 40;
             bool nueva = Updater.NewVersion;
-            string info = android ? "Se descarga el APK y se abre el instalador de Android: tocá «Instalar»." : nueva ? "Se descarga e instala sola: el juego se cierra un momento y se vuelve a abrir." : "Se actualizan los archivos: el juego se cierra un momento y se vuelve a abrir.";
-            UiKit.Label(new Rect(ix, cy, iw, 52), info + (nueva ? "\nSi no actualizás, no vas a poder jugar en LAN con los que ya tienen la versión nueva." : "\nSi no actualizás, el juego puede fallar o no conectar por LAN con otros."), 16, UiKit.Mute, TextAnchor.UpperCenter, false, false, false, true); cy += 70;
+            string need = Updater.NeedText;   // «7 archivos (2 nuevos) · 12,4 MB»: solo se bajan los archivos que faltan o son distintos
+            string info = android ? "Se descarga el APK y se abre el instalador de Android: tocá «Instalar»."
+                : need != "" ? (nueva ? "Se bajan solo los archivos que cambiaron" : "Se reemplazan solo los archivos distintos") + $" ({need}).\nEl juego se cierra un momento y se vuelve a abrir."
+                : nueva ? "Se descarga e instala sola: el juego se cierra un momento y se vuelve a abrir." : "Se actualizan los archivos: el juego se cierra un momento y se vuelve a abrir.";
+            UiKit.Label(new Rect(ix, cy, iw, 70), info + (nueva ? "\nSi no actualizás, no vas a poder jugar en LAN con los que ya tienen la versión nueva." : "\nSi no actualizás, el juego puede fallar o no conectar por LAN con otros."), 16, UiKit.Mute, TextAnchor.UpperCenter, false, false, false, true); cy += need != "" && !android ? 84 : 70;
             if (!started)
             {
                 if (UiKit.Button(new Rect(ix + 40, cy, iw - 80, 74), "ACTUALIZAR AHORA", K.Orange, true, 34)) Updater.Apply();

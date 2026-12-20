@@ -9,7 +9,7 @@ namespace JetSkiRivals.Inputs
     /// CLÁSICO (joystick), FLECHAS (gas manual), INCLINAR (volante con el celular), JOYSTICK (arriba acelera, abajo frena) y MITADES (tocar izquierda/derecha).</summary>
     public static class LocalInput
     {
-        public enum Btn { Turbo, Brake, Gas, Left, Right, Item }
+        public enum Btn { Turbo, Brake, Gas, Left, Right, Item, Back }
         public static readonly string[] SchemeNames = { "CLÁSICO", "FLECHAS", "INCLINAR", "JOYSTICK", "MITADES" };
         public static readonly string[] SchemeInfo =
         {
@@ -24,6 +24,8 @@ namespace JetSkiRivals.Inputs
         public static bool ForceTouch;                    // solo pruebas (-touchui): muestra los controles táctiles y emula el dedo con el ratón
         public static bool Blocked;                       // menú de opciones: bloquea solo la entrada local
         public static int LastRamSide = 1;
+        /// <summary>Mirar hacia atrás mientras se mantiene: tecla Q, hombro izquierdo del mando o el botón ATRÁS del celular. Lo lee FollowCamera.</summary>
+        public static bool LookBack; public static bool ForceLookBack;   // ForceLookBack: solo pruebas (-lookback)
         public static int ConsumeRam() => 0;              // sin embestidas en carrera (compatibilidad)
 
         public static bool IsTouchDevice => ForceTouch || Application.isMobilePlatform || (Touchscreen.current != null && Keyboard.current == null);
@@ -39,7 +41,7 @@ namespace JetSkiRivals.Inputs
         struct Pt { public int id; public Vector2 gui, raw; public bool began; }
         static readonly List<Pt> pts = new List<Pt>();
         static int stickFinger = -1; static Vector2 stickOrigin, stickPos;   // coordenadas del sistema de entrada (origen abajo a la izquierda)
-        static readonly bool[] pressed = new bool[6]; static bool pendingUse; static float tiltZero; static bool tiltSensorOn;
+        static readonly bool[] pressed = new bool[8]; static bool pendingUse; static float tiltZero; static bool tiltSensorOn;
         public static Vector2 StickVisualOrigin => stickOrigin; public static Vector2 StickVisualPos => stickPos; public static bool StickActive => stickFinger >= 0;
         public static bool Pressed(Btn b) => pressed[(int)b];
         public static bool ConsumeUse() { bool u = pendingUse; pendingUse = false; return u; }
@@ -53,7 +55,7 @@ namespace JetSkiRivals.Inputs
         {
             switch (b)
             {
-                case Btn.Turbo: case Btn.Item: return true;
+                case Btn.Turbo: case Btn.Item: case Btn.Back: return true;
                 case Btn.Brake: return sch != 3;
                 case Btn.Gas: case Btn.Left: case Btn.Right: return sch == 1;
             }
@@ -66,6 +68,7 @@ namespace JetSkiRivals.Inputs
         {
             Rect Rl(float x, float y, float w, float h) => new Rect(x * u, y * u, w * u, h * u);
             Rect Rr(float fromRight, float y, float w, float h) => new Rect((rw - fromRight - w) * u, y * u, w * u, h * u);
+            if (b == Btn.Back) return sch == 1 ? Rr(390, 440, 100, 100) : Rr(215, 372, 100, 100);   // al lado de OBJETO, sin tapar nada
             switch (sch)
             {
                 case 1:   // FLECHAS
@@ -80,7 +83,7 @@ namespace JetSkiRivals.Inputs
         }
         public static Rect Layout(Btn b, int sch) => Layout(b, sch, U, RW);
         public static Rect Layout(Btn b) => Layout(b, Scheme);
-        public static string Label(Btn b) => b == Btn.Turbo ? "TURBO" : b == Btn.Brake ? "FRENO" : b == Btn.Gas ? "GAS" : b == Btn.Left ? "IZQ" : b == Btn.Right ? "DER" : "OBJETO";
+        public static string Label(Btn b) => b == Btn.Turbo ? "TURBO" : b == Btn.Brake ? "FRENO" : b == Btn.Gas ? "GAS" : b == Btn.Left ? "IZQ" : b == Btn.Right ? "DER" : b == Btn.Back ? "ATRÁS" : "OBJETO";
 
         // ---- inclinar ----
         static UnityEngine.InputSystem.Accelerometer Accel
@@ -147,7 +150,7 @@ namespace JetSkiRivals.Inputs
         public static JetSkiController.Cmd Read()
         {
             JetSkiController.Cmd c = default;
-            if (Blocked || !Application.isFocused) { stickFinger = -1; for (int i = 0; i < pressed.Length; i++) pressed[i] = false; return c; }   // liberar entradas al perder foco
+            if (Blocked || !Application.isFocused) { stickFinger = -1; for (int i = 0; i < pressed.Length; i++) pressed[i] = false; LookBack = false; return c; }   // liberar entradas al perder foco
             var k = Keyboard.current; var g = Gamepad.current;
             if (k != null)
             {
@@ -158,7 +161,9 @@ namespace JetSkiRivals.Inputs
             }
             if (g != null) { c.throttle += g.rightTrigger.ReadValue() - g.leftTrigger.ReadValue(); c.steer += g.leftStick.x.ReadValue(); c.turbo |= g.buttonSouth.isPressed; if (g.buttonWest.wasPressedThisFrame || g.rightShoulder.wasPressedThisFrame) pendingUse = true; }
 
-            if (IsTouchDevice) ReadTouch(ref c);
+            bool back = ForceLookBack || (k != null && k.qKey.isPressed) || (g != null && g.leftShoulder.isPressed);
+            if (IsTouchDevice) { ReadTouch(ref c); back |= pressed[(int)Btn.Back]; }
+            LookBack = back;
             c.throttle = Mathf.Clamp(c.throttle, -1, 1); c.steer = Mathf.Clamp(c.steer, -1, 1);
             if (Mathf.Abs(c.steer) > 0.3f) LastRamSide = c.steer > 0 ? 1 : -1;
             return c;

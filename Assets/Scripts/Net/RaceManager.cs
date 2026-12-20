@@ -44,7 +44,18 @@ namespace JetSkiRivals.Net
         {
             var rs = RoomState.Instance; if (!IsServer || rs == null || rs.Phase.Value < 1 || rs.Phase.Value > 2) return;
             double now = NetworkManager.ServerTime.Time; var skis = PlayerSki.Registry.All;
-            if (!rs.CanDrive) { foreach (var s in skis) if (s != null) s.prevRacePos = s.transform.position; return; }
+            if (!rs.CanDrive)
+            {
+                // cuenta regresiva: todas las motos tienen que estar quietas en su puesto de la parrilla. Si alguna quedó en otro lado (muelle, llegada tardía), se la vuelve a poner
+                foreach (var s in skis)
+                {
+                    if (s == null) continue;
+                    TrackData.GridSlot(Mathf.Clamp(s.Slot.Value, 0, NetProtocol.MaxSlots - 1), out var gp, out var gr); var d = s.transform.position - gp; d.y = 0;
+                    if (rs.Phase.Value == 1 && d.sqrMagnitude > 2.5f * 2.5f) { Debug.Log($"[JSR] PARRILLA corregida: {s.Alias.Value} estaba a {d.magnitude:F0} m de su puesto"); s.ServerPlaceAt(gp, gr); }
+                    s.prevRacePos = s.transform.position;
+                }
+                return;
+            }
             int laps = Mathf.Max(1, rs.Laps.Value);
             foreach (var s in skis)
             {

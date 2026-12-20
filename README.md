@@ -34,19 +34,20 @@ Cada sistema tiene su propio paquete en la *release* de este repositorio, con su
 
 | Sistema | Paquete | Lista | Qué se compara al abrir el juego |
 |---|---|---|---|
-| Windows | `JetSkiRivals-Windows.zip` | `manifest-windows.json` | la versión **y todos los archivos instalados** (en segundo plano) |
-| Android | `JetSkiRivals-Android.apk` | `manifest-android.json` | la versión (el APK instalado se puede verificar a mano en Ajustes) |
+| Windows | `JetSkiRivals-Windows.zip` | `manifest-windows.json` | la versión **y todos los archivos instalados** (en segundo plano; el menú muestra «Verificando archivos…» y el resultado) |
+| Android | `JetSkiRivals-Android.apk` | `manifest-android.json` | la versión |
 
+- La lista (`manifest-windows.json`) trae **todos los archivos y carpetas** de la versión, cada uno con tamaño, SHA-256 y su posición dentro del `.zip`. Así el juego se entera de los archivos **nuevos** (le «faltan») y de los que cambiaron o están dañados.
 - Si hay una **versión nueva**, aparece una ventana en el centro de la pantalla que no deja tocar nada más: al pulsar **ACTUALIZAR AHORA** se ve una barra con el porcentaje.
 - Si la versión es la misma pero **algún archivo falta o es distinto** (Windows), la ventana dice **HAY ARCHIVOS DISTINTOS** con **ACTUALIZAR AHORA** y **MÁS TARDE**.
-- **Windows**: descarga el `.zip`, comprueba el SHA-256, lo descomprime, cierra el juego, copia los archivos y lo vuelve a abrir.
-- **Android**: descarga el APK dentro del juego y abre el instalador de Android (si no puede, abre la descarga en el navegador). El APK nuevo tiene que estar firmado con la misma clave que el instalado.
+- **Windows**: baja **solo los archivos que faltan o son distintos** (le pide a GitHub únicamente esas partes del `.zip`, con la cabecera `Range`), comprueba el SHA-256 de cada uno, cierra el juego, copia lo nuevo (y crea las carpetas nuevas) y lo vuelve a abrir. Si GitHub no aceptara pedidos por partes, o algo falla, baja el `.zip` entero como respaldo.
+- **Android**: un APK es un solo archivo, así que descarga el APK nuevo dentro del juego y abre el instalador de Android (si no puede, abre la descarga en el navegador). El APK nuevo tiene que estar firmado con la misma clave que el instalado.
 - Las compilaciones de desarrollo no comparan archivos al abrir (solo con `-verifyfiles`), y si tu versión es más nueva que la publicada no se compara nada.
-- En **Ajustes → Actualizaciones** hay botones para *Buscar* y *Verificar archivos* a mano.
+- En **Ajustes** ya no hay sección de actualizaciones: el juego las revisa solo cada vez que se abre.
 
 ### Calidad gráfica
 
-En **Ajustes** hay 6 niveles: **PATATA**, **MUY BAJA**, **BAJA**, **MEDIA**, **ALTA** y **ULTRA** (resolución interna, sombras, detalle de modelos y texturas, agua, brillo y antialiasing). En el celular se empieza en BAJA; si va lento, probá MUY BAJA o PATATA.
+En **Ajustes** hay 8 niveles (con ◄ ► o tocando cualquiera de las 8 barras): **MUY PATATA**, **PATATA**, **MUY BAJA**, **BAJA**, **MEDIA**, **ALTA**, **ULTRA** y **MUY ULTRA** (resolución interna, sombras, detalle de modelos y texturas, agua, brillo y antialiasing). La primera vez en el celular se elige según la memoria que tenga (BAJA en uno normal, MUY PATATA en uno viejo); en PC se empieza en ALTA. Si va lento, bajá un nivel; si sobra potencia, subí. **MUY ULTRA** dibuja la imagen a 1,5× y es solo para PC muy potentes. En Ajustes también se puede mostrar el **contador de FPS** para comparar niveles.
 
 ## Controles
 
@@ -56,6 +57,7 @@ En **Ajustes** hay 6 niveles: **PATATA**, **MUY BAJA**, **BAJA**, **MEDIA**, **A
 | Girar | A D | stick izquierdo | joystick, flechas, inclinar o mitades |
 | Turbo | Shift | A (sur) | botón TURBO |
 | Usar objeto | Espacio / E | X / RB | botón OBJETO |
+| Mirar atrás (mantener) | Q | LB | botón ATRÁS |
 
 ## Compilar desde el código
 
