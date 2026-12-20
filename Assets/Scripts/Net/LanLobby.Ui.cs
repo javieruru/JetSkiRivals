@@ -237,15 +237,17 @@ namespace JetSkiRivals.Net
         {
             var st = Updater.State; bool started = Updater.ApplyStarted, err = st == Updater.St.Error, done = st == Updater.St.Done, android = Application.platform == RuntimePlatform.Android;
             if (Event.current.type == EventType.Repaint) { var old = GUI.color; GUI.color = new Color(0, 0, 0, .8f); GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture); GUI.color = old; }
-            float pw = Mathf.Min(W - 40, 780), ph = started ? 440 : 380; var r = new Rect((W - pw) / 2, (H - ph) / 2, pw, ph); UiKit.Panel(r); UiKit.Panel(r);   // dos capas: bien opaca
+            float pw = Mathf.Min(W - 40, 780), ph = started ? 440 : Updater.CanDismiss ? 400 : 380; var r = new Rect((W - pw) / 2, (H - ph) / 2, pw, ph); UiKit.Panel(r); UiKit.Panel(r);   // dos capas: bien opaca
             float ix = r.x + 36, iw = r.width - 72, cy = r.y + 24;
             UiKit.Label(new Rect(ix, cy, iw, 56), Updater.NewVersion ? "¡HAY UNA VERSIÓN NUEVA!" : "HAY ARCHIVOS DISTINTOS", 46, UiKit.Orange, TextAnchor.MiddleCenter, true, true); cy += 62;
-            UiKit.Label(new Rect(ix, cy, iw, 30), Updater.NewVersion ? $"Versión {Updater.LatestVersion}   ·   la tuya es la {Updater.LocalVersion}" : $"Tu juego no coincide con la versión {Updater.LatestVersion} de GitHub", 20, UiKit.White, TextAnchor.MiddleCenter, false); cy += 40;
-            string info = android ? "Se descarga el APK y se abre el instalador de Android: tocá «Instalar»." : "Se descarga e instala sola: el juego se cierra un momento y se vuelve a abrir.";
-            UiKit.Label(new Rect(ix, cy, iw, 52), info + "\nSi no actualizás, no vas a poder jugar en LAN con los que ya tienen la versión nueva.", 16, UiKit.Mute, TextAnchor.UpperCenter, false, false, false, true); cy += 70;
+            UiKit.Label(new Rect(ix, cy, iw, 30), Updater.NewVersion ? $"Versión {Updater.LatestVersion}   ·   la tuya es la {Updater.LocalVersion}" : $"{Updater.Differences} archivo(s) no coinciden con la versión {Updater.LatestVersion} de GitHub", 20, UiKit.White, TextAnchor.MiddleCenter, false); cy += 40;
+            bool nueva = Updater.NewVersion;
+            string info = android ? "Se descarga el APK y se abre el instalador de Android: tocá «Instalar»." : nueva ? "Se descarga e instala sola: el juego se cierra un momento y se vuelve a abrir." : "Se vuelven a bajar y reparar los archivos: el juego se cierra un momento y se vuelve a abrir.";
+            UiKit.Label(new Rect(ix, cy, iw, 52), info + (nueva ? "\nSi no actualizás, no vas a poder jugar en LAN con los que ya tienen la versión nueva." : "\nSi no lo reparás, el juego puede fallar o no conectar por LAN con otros."), 16, UiKit.Mute, TextAnchor.UpperCenter, false, false, false, true); cy += 70;
             if (!started)
             {
-                if (UiKit.Button(new Rect(ix + 40, cy, iw - 80, 74), "ACTUALIZAR AHORA", K.Orange, true, 34)) Updater.Apply();
+                if (UiKit.Button(new Rect(ix + 40, cy, iw - 80, 74), nueva ? "ACTUALIZAR AHORA" : "REPARAR AHORA", K.Orange, true, 34)) Updater.Apply();
+                if (Updater.CanDismiss && UiKit.Button(new Rect(ix + 120, cy + 84, iw - 240, 40), "MÁS TARDE", K.Ghost, true, 16)) Updater.Dismiss();   // solo con la misma versión: una versión nueva no se puede saltear
                 return;
             }
             // al tocar ACTUALIZAR: abajo aparece la barra de progreso con el porcentaje en el medio

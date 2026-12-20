@@ -17,11 +17,13 @@ namespace JetSkiRivals.Meta
     public class Updater : MonoBehaviour
     {
         public const string Owner = "javieruru", Repo = "JetSkiRivals";
-        public static bool Disabled, AutoApply; public static string UrlOverride, VersionOverride;   // solo pruebas: -noupdate, -updateurl, -updateversion
+        public static bool Disabled, AutoApply, ForceVerify; public static string UrlOverride, VersionOverride;   // solo pruebas: -noupdate, -updateurl, -updateversion
         public enum St { Idle, Checking, UpToDate, Available, Downloading, Working, Done, Error }
         public static bool ApplyStarted, Dismissed, NewVersion;   // ApplyStarted: el jugador ya tocó ACTUALIZAR (la ventana central muestra la barra)
         public static bool ModalOn => !Dismissed && (State == St.Available || (ApplyStarted && State != St.Idle && State != St.Checking && State != St.UpToDate));
-        public static void Dismiss() { if (State == St.Error) { Dismissed = true; ApplyStarted = false; } }
+        /// <summary>«Más tarde»: solo si falló la actualización, o si la versión es la misma y apenas hay archivos distintos (nunca para una versión nueva).</summary>
+        public static bool CanDismiss => !ApplyStarted ? (State == St.Available && !NewVersion) : State == St.Error;
+        public static void Dismiss() { if (CanDismiss || State == St.Error) { Dismissed = true; ApplyStarted = false; } }
         public static St State = St.Idle; public static string Status = ""; public static string LatestVersion = ""; public static float Progress; public static int Differences; public static string ReleaseUrl = "";
 
         [Serializable] class AssetInfo { public string name; public long size; public string browser_download_url; }
@@ -39,7 +41,9 @@ namespace JetSkiRivals.Meta
 
         public static void Create(GameObject host) { if (inst == null) inst = host.AddComponent<Updater>(); }
         void Start() { if (!Disabled) Invoke(nameof(AutoCheck), 2.5f); }
-        void AutoCheck() { CheckNow(false); }
+        /// <summary>Al abrir el juego: mira la versión en GitHub y, en Windows, también compara TODOS los archivos instalados con la lista de la release (en un hilo aparte, no traba el menú).
+        /// En Android al abrir solo se compara la versión (el APK instalado se verifica a mano con VERIFICAR ARCHIVOS). Las compilaciones de desarrollo no comparan archivos salvo con -verifyfiles.</summary>
+        void AutoCheck() { CheckNow(!IsAndroid && (!Debug.isDebugBuild || ForceVerify)); }
 
         /// <summary>Busca una versión nueva. «verify»: verifica los archivos aunque la versión sea la misma (botón VERIFICAR ARCHIVOS).</summary>
         public static void CheckNow(bool verify) { if (inst == null || busy) return; inst.StartCoroutine(inst.CheckCo(verify)); }
@@ -74,6 +78,8 @@ namespace JetSkiRivals.Meta
             LatestVersion = rel.tag_name.Trim().TrimStart('v', 'V'); ReleaseUrl = rel.html_url ?? "";
             bool newer = TryVer(LatestVersion, out var rv) && TryVer(LocalVersion, out var lv) && rv > lv; NewVersion = newer; Dismissed = false; ApplyStarted = false;
             Log($"local={LocalVersion} github={LatestVersion} mas_nueva={newer} sistema={(IsAndroid ? "Android" : "Windows")}");
+            bool mine = TryVer(LatestVersion, out var rv2) && TryVer(LocalVersion, out var lv2) && lv2 > rv2;   // la tuya es MÁS nueva que la publicada (compilación propia): no hay nada que comparar
+            if (mine) { State = St.UpToDate; Status = $"Tu versión ({LocalVersion}) es más nueva que la publicada en GitHub ({LatestVersion})."; busy = false; yield break; }
             if (!newer && !verify) { State = St.UpToDate; Status = $"Tenés la última versión ({LocalVersion})."; busy = false; yield break; }
 
             AssetInfo manAsset = null; foreach (var a in rel.assets) { if (a.name == PackName) pack = a; else if (a.name == ManName) manAsset = a; }

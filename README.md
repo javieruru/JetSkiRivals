@@ -21,11 +21,18 @@ Bajá la última versión desde **[Releases](../../releases/latest)**:
 
 ### Actualizaciones automáticas
 
-Al abrir el juego busca la última *release* de este repositorio. Si la versión es más nueva, compara **todos los archivos** del juego con la lista (`manifest-*.json`, SHA-256) de la release y, si hay diferencias, muestra **«PULSÁ ACÁ PARA ACTUALIZAR»**.
+Cada sistema tiene su propio paquete en la *release* de este repositorio, con su lista de archivos (SHA-256):
 
-- **Windows**: descarga `JetSkiRivals-Windows.zip`, lo descomprime, cierra el juego, copia los archivos nuevos y lo vuelve a abrir.
-- **Android**: abre la descarga de `JetSkiRivals-Android.apk` en el navegador; al terminar, tocá el archivo para instalar. El APK nuevo tiene que estar firmado con la misma clave que el instalado (si no, Android pide desinstalar el anterior).
-- Cuando hay una versión nueva aparece una ventana en el centro de la pantalla (no deja tocar nada más): al pulsar **ACTUALIZAR AHORA** se ve una barra con el porcentaje.
+| Sistema | Paquete | Lista | Qué se compara al abrir el juego |
+|---|---|---|---|
+| Windows | `JetSkiRivals-Windows.zip` | `manifest-windows.json` | la versión **y todos los archivos instalados** (en segundo plano) |
+| Android | `JetSkiRivals-Android.apk` | `manifest-android.json` | la versión (el APK instalado se puede verificar a mano en Ajustes) |
+
+- Si hay una **versión nueva**, aparece una ventana en el centro de la pantalla que no deja tocar nada más: al pulsar **ACTUALIZAR AHORA** se ve una barra con el porcentaje.
+- Si la versión es la misma pero **algún archivo falta o es distinto** (Windows), la ventana dice **HAY ARCHIVOS DISTINTOS** con **REPARAR AHORA** y **MÁS TARDE**.
+- **Windows**: descarga el `.zip`, comprueba el SHA-256, lo descomprime, cierra el juego, copia los archivos y lo vuelve a abrir.
+- **Android**: descarga el APK dentro del juego y abre el instalador de Android (si no puede, abre la descarga en el navegador). El APK nuevo tiene que estar firmado con la misma clave que el instalado.
+- Las compilaciones de desarrollo no comparan archivos al abrir (solo con `-verifyfiles`), y si tu versión es más nueva que la publicada no se compara nada.
 - En **Ajustes → Actualizaciones** hay botones para *Buscar* y *Verificar archivos* a mano.
 
 ### Calidad gráfica
