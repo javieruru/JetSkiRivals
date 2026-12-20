@@ -10,6 +10,7 @@ Juego arcade de carreras de motos de agua en el Caribe, hecho con **Unity 6** (U
 - **Agua con física**: gotas con gravedad y ondas, corona al aterrizar, estela de espuma que crece con la velocidad (de color a elección en la tienda), fuegos artificiales al llegar a la meta.
 - **Meta automática**: al cruzar la meta la moto frena sola; si ya llegaron todas las personas la carrera termina a los pocos segundos.
 - **Tienda**: mejoras, estilo y **EXTRAS** (multiplicador de monedas hasta x2,0 y color de la estela). **Logros**, **bono diario** con racha, **arranque perfecto** (turbo justo en el «¡YA!»), **A PISTA** (R) y **mirar atrás** (Q).
+- **Misiones diarias y semanales** (3 de cada una, con premio extra por cumplir las 3) para ganar más monedas; se renuevan a medianoche y los lunes.
 - **Ajustes**: 8 calidades gráficas, FPS, distancia de cámara, efectos de cámara y nombres en carrera.
 
 ## Descargar y jugar

@@ -27,9 +27,23 @@ namespace JetSkiRivals.Meta
         [Serializable] class Data
         {
             public int coins = StartCoins; public int[] lv = new int[4]; public int flame, vest, ownF = 1, ownV = 1; public int look = PilotLook.Presets[0].look; public int races, wins, podiums; public float bestLap = -1f; public int earned;
-            public int mult, wake, ownW = 1, jumps, perfect, dailyDay = -1, streak, maxStreak, ach;   // multiplicador de monedas, estela, contadores, bono diario y logros cobrados
+            public int mult, wake, ownW = 1, jumps, perfect, dailyDay = -1, streak, maxStreak, ach;
+            // misiones del día y de la semana: contadores del período, qué premios ya se cobraron (bits 0-2 misiones, bit 3 bono de las 3) y de qué día/semana son
+            public int dayKey = -1, dRaces, dWins, dPod, dJumps, dPick, dPerf, dEarn, dClaim, weekKey = -1, wRaces, wWins, wPod, wJumps, wPick, wPerf, wEarn, wClaim;   // multiplicador de monedas, estela, contadores, bono diario y logros cobrados
         }
-        static Data d; static Data D { get { if (d == null) Load(); return d; } }
+        static Data d; static Data D { get { if (d == null) Load(); RollPeriods(); return d; } }
+        static int cachedTick = int.MinValue, cachedDay;
+        /// <summary>Días desde el 1/1/2020 (hora local). Se recalcula como mucho una vez por segundo.</summary>
+        static int Today { get { int t = Environment.TickCount; if (t - cachedTick > 1000 || t < cachedTick) { cachedTick = t; cachedDay = (int)(DateTime.Now.Date - new DateTime(2020, 1, 1)).TotalDays; } return cachedDay; } }
+        static int WeekKey => (Today + 2) / 7;   // el 1/1/2020 fue miércoles: las semanas empiezan el lunes
+        /// <summary>Si cambió el día o la semana, las misiones se renuevan (contadores y premios cobrados en cero).</summary>
+        static void RollPeriods()
+        {
+            bool ch = false;
+            if (d.dayKey != Today) { d.dayKey = Today; d.dRaces = d.dWins = d.dPod = d.dJumps = d.dPick = d.dPerf = d.dEarn = d.dClaim = 0; ch = true; }
+            if (d.weekKey != WeekKey) { d.weekKey = WeekKey; d.wRaces = d.wWins = d.wPod = d.wJumps = d.wPick = d.wPerf = d.wEarn = d.wClaim = 0; ch = true; }
+            if (ch) { PlayerPrefs.SetString("perfil_v1", JsonUtility.ToJson(d)); PlayerPrefs.Save(); }
+        }
         public static bool Dirty;
 
         static void Load()
@@ -72,7 +86,6 @@ namespace JetSkiRivals.Meta
         { e = Mathf.Min(p & 7, MaxLv); td = Mathf.Min(p >> 3 & 7, MaxLv); tr = Mathf.Min(p >> 6 & 7, MaxLv); h = Mathf.Min(p >> 9 & 7, MaxLv); fl = Mathf.Min(p >> 12 & 7, 4); vs = Mathf.Min(p >> 15 & 7, 4); }
 
         // ---- bono diario con racha ----
-        static int Today => (int)(DateTime.Now.Date - new DateTime(2020, 1, 1)).TotalDays;
         public static bool DailyAvailable => D.dailyDay != Today;
         public static int Streak => D.streak; public static int MaxStreak => D.maxStreak;
         /// <summary>Monedas del bono de hoy: 100 el primer día y +25 por cada día seguido (hasta 7 días), con el multiplicador de monedas.</summary>
@@ -85,8 +98,8 @@ namespace JetSkiRivals.Meta
 
         // ---- contadores y logros ----
         public static int Jumps => D.jumps; public static int Perfect => D.perfect;
-        public static void AddJump() { D.jumps++; if (D.jumps % 5 == 0) Save(); }
-        public static void AddPerfect() { D.perfect++; Save(); }
+        public static void AddJump() { D.jumps++; D.dJumps++; D.wJumps++; if (D.jumps % 5 == 0) Save(); }
+        public static void AddPerfect() { D.perfect++; D.dPerf++; D.wPerf++; Save(); }
         public static readonly string[] LogroName = { "Primera carrera", "Primera victoria", "Subí al podio", "Campeón", "Veterano", "Ahorrista", "Vuelta de campeón", "Arranque perfecto", "Saltador", "Constante", "Con estilo", "Al máximo" };
         public static readonly string[] LogroDesc =
         {
@@ -114,6 +127,66 @@ namespace JetSkiRivals.Meta
         public static int LogrosToClaim { get { int n = 0; for (int i = 0; i < LogroCount; i++) if (LogroCanClaim(i)) n++; return n; } }
         public static int ClaimLogro(int i) { if (!LogroCanClaim(i)) return 0; D.ach |= 1 << i; D.coins += LogroReward[i]; D.earned += LogroReward[i]; Save(); return LogroReward[i]; }
 
+        // ---- misiones diarias y semanales ----
+        struct Mis { public string text; public int stat, goal, reward; public Mis(string t, int st, int g, int r) { text = t; stat = st; goal = g; reward = r; } }   // stat: 0 carreras · 1 victorias · 2 podios · 3 saltos · 4 monedas de la pista · 5 arranques perfectos · 6 monedas ganadas
+        static readonly Mis[] DailyPool =
+        {
+            new Mis("Terminá 3 carreras", 0, 3, 120), new Mis("Ganá 1 carrera", 1, 1, 150), new Mis("Hacé 5 saltos", 3, 5, 100), new Mis("Subí al podio 2 veces", 2, 2, 140),
+            new Mis("Recogé 30 monedas en la pista", 4, 30, 110), new Mis("Hacé un arranque perfecto", 5, 1, 130), new Mis("Ganá 400 monedas en carreras", 6, 400, 120)
+        };
+        static readonly Mis[] WeeklyPool =
+        {
+            new Mis("Ganá 5 carreras", 1, 5, 600), new Mis("Terminá 15 carreras", 0, 15, 500), new Mis("Subí al podio 8 veces", 2, 8, 550), new Mis("Hacé 40 saltos", 3, 40, 450),
+            new Mis("Ganá 3.000 monedas en carreras", 6, 3000, 500), new Mis("Hacé 3 arranques perfectos", 5, 3, 500), new Mis("Recogé 150 monedas en la pista", 4, 150, 450)
+        };
+        public const int MissionSlots = 3, DailyBonus = 80, WeeklyBonus = 400;
+        static int[] pickD, pickW; static int pickDKey = -1, pickWKey = -1;
+        /// <summary>Las 3 misiones de hoy (o de la semana): se eligen al azar pero con el día/semana como semilla, así son las mismas todo el período y en todos los celulares.</summary>
+        static int[] Picks(bool weekly)
+        {
+            int key = weekly ? WeekKey : Today;
+            if (weekly ? pickWKey != key : pickDKey != key)
+            {
+                var pool = weekly ? WeeklyPool : DailyPool; var rnd = new System.Random(weekly ? key * 104729 + 7 : key * 7919 + 13); var idx = new System.Collections.Generic.List<int>(); for (int i = 0; i < pool.Length; i++) idx.Add(i);
+                var r = new int[MissionSlots]; for (int i = 0; i < MissionSlots; i++) { int k = rnd.Next(idx.Count); r[i] = idx[k]; idx.RemoveAt(k); }
+                if (weekly) { pickW = r; pickWKey = key; } else { pickD = r; pickDKey = key; }
+            }
+            return weekly ? pickW : pickD;
+        }
+        static int StatValue(bool weekly, int stat)
+        {
+            var x = D;
+            switch (stat) { case 0: return weekly ? x.wRaces : x.dRaces; case 1: return weekly ? x.wWins : x.dWins; case 2: return weekly ? x.wPod : x.dPod; case 3: return weekly ? x.wJumps : x.dJumps; case 4: return weekly ? x.wPick : x.dPick; case 5: return weekly ? x.wPerf : x.dPerf; default: return weekly ? x.wEarn : x.dEarn; }
+        }
+        static int ClaimMask(bool weekly) => weekly ? D.wClaim : D.dClaim;
+        /// <summary>Datos de la misión «slot» (0-2): texto, avance, objetivo y monedas que da (ya con el multiplicador).</summary>
+        public static void Mission(bool weekly, int slot, out string text, out int cur, out int goal, out int reward)
+        {
+            var m = (weekly ? WeeklyPool : DailyPool)[Picks(weekly)[slot]]; text = m.text; goal = m.goal; cur = Mathf.Min(StatValue(weekly, m.stat), goal); reward = Mathf.RoundToInt(m.reward * Multiplier());
+        }
+        /// <summary>Solo pruebas (-missiondone): completa las misiones del día y deja las semanales a la mitad.</summary>
+        public static void DebugFillMissions() { var x = D; x.dRaces = x.dWins = x.dPod = x.dJumps = x.dPick = x.dPerf = x.dEarn = 9999; x.wRaces = 8; x.wWins = 2; x.wPod = 4; x.wJumps = 20; x.wPick = 70; x.wPerf = 1; x.wEarn = 1500; Save(); }
+        public static bool MissionClaimed(bool weekly, int slot) => (ClaimMask(weekly) & (1 << slot)) != 0;
+        public static bool MissionDone(bool weekly, int slot) { Mission(weekly, slot, out _, out int c, out int g, out _); return c >= g; }
+        public static bool MissionCanClaim(bool weekly, int slot) => MissionDone(weekly, slot) && !MissionClaimed(weekly, slot);
+        public static int ClaimMission(bool weekly, int slot)
+        {
+            if (!MissionCanClaim(weekly, slot)) return 0; Mission(weekly, slot, out _, out _, out _, out int a);
+            if (weekly) D.wClaim |= 1 << slot; else D.dClaim |= 1 << slot; D.coins += a; D.earned += a; Save(); return a;
+        }
+        public static int BonusReward(bool weekly) => Mathf.RoundToInt((weekly ? WeeklyBonus : DailyBonus) * Multiplier());
+        public static bool BonusClaimed(bool weekly) => (ClaimMask(weekly) & 8) != 0;
+        public static bool BonusCanClaim(bool weekly) { int m = ClaimMask(weekly); return (m & 7) == 7 && (m & 8) == 0; }
+        public static int ClaimBonus(bool weekly) { if (!BonusCanClaim(weekly)) return 0; int a = BonusReward(weekly); if (weekly) D.wClaim |= 8; else D.dClaim |= 8; D.coins += a; D.earned += a; Save(); return a; }
+        public static bool D_HasMult => D.mult > 0;
+        public static int MissionsToClaim { get { int n = 0; for (int w = 0; w < 2; w++) { for (int i = 0; i < MissionSlots; i++) if (MissionCanClaim(w == 1, i)) n++; if (BonusCanClaim(w == 1)) n++; } return n; } }
+        /// <summary>«5 h 12 min» hasta que se renuevan las misiones (medianoche; el lunes para las semanales).</summary>
+        public static string TimeLeft(bool weekly)
+        {
+            var now = DateTime.Now; var next = now.Date.AddDays(1); if (weekly) { int add = ((int)DayOfWeek.Monday - (int)now.DayOfWeek + 7) % 7; next = now.Date.AddDays(add == 0 ? 7 : add); }
+            var t = next - now; return t.TotalHours >= 24 ? $"{(int)t.TotalDays} d {t.Hours} h" : $"{(int)t.TotalHours} h {t.Minutes:00} min";
+        }
+
         // ---- premios ----
         public struct Reward { public int total; public string[] lines; public int[] amounts; public bool recordLap; }
         public static Reward Last;
@@ -133,6 +206,8 @@ namespace JetSkiRivals.Meta
             if (pickups > 0) { lines.Add($"Monedas recogidas en el circuito"); amts.Add(pickups); }
             int sum = 0; foreach (var a in amts) sum += a;
             if (D.mult > 0 && sum > 0) { int bonus = Mathf.RoundToInt(sum * (Multiplier() - 1f)); if (bonus > 0) { lines.Add($"Multiplicador de monedas  x{Multiplier().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}"); amts.Add(bonus); sum += bonus; } }
+            if (!dnf) { D.dRaces++; D.wRaces++; if (rank == 1 && total > 1) { D.dWins++; D.wWins++; } if (rank <= 3 && total > 1) { D.dPod++; D.wPod++; } }
+            D.dEarn += sum; D.wEarn += sum; D.dPick += pickups; D.wPick += pickups;
             D.coins += sum; D.earned += sum; D.races++; if (!dnf && rank == 1 && total > 1) D.wins++; if (!dnf && rank <= 3 && total > 1) D.podiums++; Save();
             Last = new Reward { total = sum, lines = lines.ToArray(), amounts = amts.ToArray(), recordLap = record }; return Last;
         }

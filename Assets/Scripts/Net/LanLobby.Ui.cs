@@ -46,6 +46,7 @@ namespace JetSkiRivals.Net
                 case Screen_.Piloto: PilotMenu(W, H); break;
                 case Screen_.Controls: ControlsMenu(W, H); break;
                 case Screen_.Logros: LogrosMenu(W, H); break;
+                case Screen_.Misiones: MisionesMenu(W, H); break;
             }
             if (screen == Screen_.Menu || screen == Screen_.Solo) TimePicker(W, H);
         }
@@ -75,6 +76,7 @@ namespace JetSkiRivals.Net
             if (UiKit.Button(new Rect(x + hw + g, y, hw, 46), nl > 0 ? $"LOGROS ({nl})" : "LOGROS", nl > 0 ? K.Orange : K.Ghost, true, 20)) screen = Screen_.Logros;
             if (UiKit.Button(new Rect(x + (hw + g) * 2, y, hw, 46), "SALIR", K.Ghost, true, 20)) Application.Quit();
             DailyBonus(W);
+            MisionesButton(W);
             UiKit.Label(new Rect(W - 230, H - 30, 200, 22), "v" + Updater.LocalVersion, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
             UpdateStatusLine(W, H);
             UiKit.Label(new Rect(x + 4, H - 44, 620, 26), $"Piloto: {alias}   ·   Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 16, UiKit.Mute, TextAnchor.MiddleLeft, false);
@@ -89,6 +91,54 @@ namespace JetSkiRivals.Net
                 if (UiKit.Button(r, "BONO DIARIO  +" + Cn(Profile.DailyAmount()) + " ●", K.Orange, true, 17)) { int a = Profile.ClaimDaily(); World.GameAudio.PlayPop(); message = $"¡Bono diario! +{Cn(a)} monedas · racha de {Profile.Streak} día{(Profile.Streak == 1 ? "" : "s")}"; }
             }
             else UiKit.Label(r, "Bono diario: volvé mañana  ·  racha " + Profile.Streak, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
+        }
+
+        void MisionesButton(float W)
+        {
+            int n = Profile.MissionsToClaim; var r = new Rect(W - 250, 130, 226, 46);
+            if (UiKit.Button(r, n > 0 ? $"MISIONES  ({n})" : "MISIONES", n > 0 ? K.Orange : K.Ghost, true, 17)) screen = Screen_.Misiones;
+        }
+
+        // ---------------------------------------------------------------- misiones diarias y semanales
+        void MisionesMenu(float W, float H)
+        {
+            float x = 40, y = 40, w = Mathf.Min(W - 80, 1100), pad = 28; UiKit.Panel(new Rect(x, y, w, H - 80));
+            float ix = x + pad, iw = w - pad * 2, cy = y + 16;
+            UiKit.Label(new Rect(ix, cy, iw, 46), "MISIONES", 38, UiKit.Gold, TextAnchor.MiddleLeft, true, true);
+            UiKit.Label(new Rect(ix + 260, cy + 8, iw - 260, 30), "Cumplí las misiones, reclamá y ganá monedas extra" + (Profile.D_HasMult ? "  (ya con tu multiplicador)" : ""), 14, UiKit.Mute, TextAnchor.MiddleRight, false);
+            float cw = (iw - 14) / 2, top = cy + 56;
+            for (int col = 0; col < 2; col++)
+            {
+                bool wk = col == 1; float cx = ix + col * (cw + 14), yy = top;
+                UiKit.Label(new Rect(cx, yy, cw * .5f, 28), wk ? "DE LA SEMANA" : "DE HOY", 20, wk ? UiKit.Cyan : UiKit.Orange, TextAnchor.MiddleLeft, true);
+                UiKit.Label(new Rect(cx + cw * .4f, yy + 3, cw * .6f, 24), "se renueva en " + Profile.TimeLeft(wk), 13, UiKit.Mute, TextAnchor.MiddleRight, false); yy += 34;
+                for (int i = 0; i < Profile.MissionSlots; i++)
+                {
+                    Profile.Mission(wk, i, out string txt, out int cur, out int goal, out int rew); bool claimed = Profile.MissionClaimed(wk, i), done = cur >= goal;
+                    var cr = new Rect(cx, yy, cw, 78); UiKit.Card(cr, done && !claimed);
+                    UiKit.Label(new Rect(cr.x + 14, cr.y + 6, cw - 150, 28), txt, 19, claimed ? UiKit.Good : done ? UiKit.Gold : UiKit.White, TextAnchor.MiddleLeft, false);
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        var br0 = new Rect(cr.x + 14, cr.y + 48, cw - 210, 8); var oc = GUI.color; GUI.color = new Color(0, 0, 0, .45f); GUI.DrawTexture(br0, Texture2D.whiteTexture);
+                        GUI.color = claimed ? UiKit.Good : wk ? UiKit.Cyan : UiKit.Orange; GUI.DrawTexture(new Rect(br0.x, br0.y, br0.width * Mathf.Clamp01(cur / (float)goal), br0.height), Texture2D.whiteTexture); GUI.color = oc;
+                    }
+                    UiKit.Label(new Rect(cr.xMax - 188, cr.y + 41, 66, 22), Cn(cur) + " / " + Cn(goal), 12, UiKit.Mute, TextAnchor.MiddleRight, false);
+                    var br = new Rect(cr.xMax - 112, cr.y + 12, 100, 54);
+                    if (claimed) UiKit.Button(br, "LISTO", K.Ghost, false, 18);
+                    else if (done) { if (UiKit.Button(br, "+" + Cn(rew) + " ●", K.Orange, true, 20, "RECLAMAR")) { int a = Profile.ClaimMission(wk, i); World.GameAudio.PlayPop(); message = $"¡Misión cumplida! +{Cn(a)} monedas"; } }
+                    else UiKit.Button(br, "+" + Cn(rew) + " ●", K.Dark, false, 18);
+                    yy += 84;
+                }
+                // premio extra por completar las 3
+                var bc = new Rect(cx, yy + 2, cw, 70); bool bcl = Profile.BonusClaimed(wk), bok = Profile.BonusCanClaim(wk); UiKit.Card(bc, bok);
+                UiKit.Label(new Rect(bc.x + 14, bc.y + 6, cw - 150, 28), wk ? "¡Las 3 de la semana!" : "¡Las 3 de hoy!", 19, bcl ? UiKit.Good : bok ? UiKit.Gold : UiKit.White, TextAnchor.MiddleLeft, false);
+                UiKit.Label(new Rect(bc.x + 14, bc.y + 36, cw - 150, 22), "Premio extra al cobrar las 3 misiones", 12, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                var bb = new Rect(bc.xMax - 112, bc.y + 8, 100, 54);
+                if (bcl) UiKit.Button(bb, "LISTO", K.Ghost, false, 18);
+                else if (bok) { if (UiKit.Button(bb, "+" + Cn(Profile.BonusReward(wk)) + " ●", K.Orange, true, 20, "RECLAMAR")) { int a = Profile.ClaimBonus(wk); World.GameAudio.PlayPop(); message = $"¡Premio extra! +{Cn(a)} monedas"; } }
+                else UiKit.Button(bb, "+" + Cn(Profile.BonusReward(wk)) + " ●", K.Dark, false, 18);
+            }
+            if (UiKit.Button(new Rect(ix, y + H - 80 - 62, 200, 46), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Menu;
         }
 
         // ---------------------------------------------------------------- logros
