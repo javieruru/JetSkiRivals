@@ -29,3 +29,7 @@ crashlytics-build.properties
 # Modelos de moto aportados por el usuario: licencia SIN verificar, no se republican en este repositorio
 /Assets/Art/JetSki/
 /Assets/Art/JetSki.meta
+
+# Ícono del juego: imagen aportada por el usuario, origen/licencia sin verificar
+/Assets/Art/Icono/
+/Assets/Art/Icono.meta

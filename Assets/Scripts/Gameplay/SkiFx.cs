@@ -125,7 +125,7 @@ namespace JetSkiRivals.Gameplay
             flick = 0.75f + .25f * Mathf.PerlinNoise(Time.time * 40f, ps != null ? (ps.NetworkObjectId % 97) * .37f : 3f);
             flameLight.intensity = turboK * 6f * flick * (.5f + .5f * TimeOfDay.Night + .35f);
             // faro: solo de noche/atardecer; en calidad baja, solo mi moto
-            bool night = TimeOfDay.Night > .3f && !preview; bool allow = Settings.Quality >= 1 || IsMine();
+            bool night = TimeOfDay.Night > .3f && !preview; bool allow = Settings.Current.rivalSpray || IsMine();
             headLight.enabled = night && allow; headLight.intensity = Mathf.Lerp(0, 55f, Mathf.Clamp01((TimeOfDay.Night - .3f) * 2f));
         }
 

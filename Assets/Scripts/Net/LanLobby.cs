@@ -51,7 +51,7 @@ namespace JetSkiRivals.Net
             NM.OnClientConnectedCallback += OnConnected; NM.OnClientDisconnectCallback += OnDisconnected;
             // Automatización de pruebas: -autohost | -autojoin <ip> | -simdelay <ms> | -autoquit <s> | -alias <x>
             var a = Environment.GetCommandLineArgs();
-            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
+            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
             for (int i = 0; i < a.Length; i++)
             {
                 if (a[i] == "-screen" && i + 1 < a.Length) { if (System.Enum.TryParse(a[i + 1], true, out Screen_ sc)) screen = sc; if (screen == Screen_.Lan) OpenLan(); }   // solo pruebas: abrir una pantalla
@@ -282,7 +282,8 @@ namespace JetSkiRivals.Net
             World.GameAudio.SetAmbient(screen == Screen_.Room && InSession && RoomState.Instance != null && RoomState.Instance.Phase.Value >= 1 ? .1f : .3f);
             Styles(); GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             float W = UnityEngine.Screen.width / scale, H = UnityEngine.Screen.height / scale;
-            bool modal = UI.UiKit.EditorOpen;   // teclado en pantalla abierto: lo de abajo solo se dibuja, no recibe toques
+            bool updModal = screen != Screen_.Room && !InSession && Updater.ModalOn;   // ventana central de actualización
+            bool modal = UI.UiKit.EditorOpen || updModal;   // teclado o ventana abiertos: lo de abajo solo se dibuja, no recibe toques
             if (!modal || Event.current.type == EventType.Repaint)
             {
                 if (LocalInput.IsTouchDevice) DrawTouch();
@@ -290,6 +291,7 @@ namespace JetSkiRivals.Net
                 if (!string.IsNullOrEmpty(message)) UI.UiKit.Pill(new Rect(W / 2 - Mathf.Min(W - 40, 900) / 2, H - 62, Mathf.Min(W - 40, 900), 46), message, 20, new Color(1f, .9f, .4f));
             }
             UI.UiKit.DrawEditor(W, H);
+            if (updModal) UpdateModal(W, H);
         }
 
         void UpdateMusic()

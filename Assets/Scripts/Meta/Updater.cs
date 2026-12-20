@@ -19,6 +19,9 @@ namespace JetSkiRivals.Meta
         public const string Owner = "javieruru", Repo = "JetSkiRivals";
         public static bool Disabled, AutoApply; public static string UrlOverride, VersionOverride;   // solo pruebas: -noupdate, -updateurl, -updateversion
         public enum St { Idle, Checking, UpToDate, Available, Downloading, Working, Done, Error }
+        public static bool ApplyStarted, Dismissed, NewVersion;   // ApplyStarted: el jugador ya tocó ACTUALIZAR (la ventana central muestra la barra)
+        public static bool ModalOn => !Dismissed && (State == St.Available || (ApplyStarted && State != St.Idle && State != St.Checking && State != St.UpToDate));
+        public static void Dismiss() { if (State == St.Error) { Dismissed = true; ApplyStarted = false; } }
         public static St State = St.Idle; public static string Status = ""; public static string LatestVersion = ""; public static float Progress; public static int Differences; public static string ReleaseUrl = "";
 
         [Serializable] class AssetInfo { public string name; public long size; public string browser_download_url; }
@@ -40,7 +43,7 @@ namespace JetSkiRivals.Meta
 
         /// <summary>Busca una versión nueva. «verify»: verifica los archivos aunque la versión sea la misma (botón VERIFICAR ARCHIVOS).</summary>
         public static void CheckNow(bool verify) { if (inst == null || busy) return; inst.StartCoroutine(inst.CheckCo(verify)); }
-        public static void Apply() { if (inst == null || busy || State != St.Available || pack == null) return; inst.StartCoroutine(IsAndroid ? inst.ApplyAndroid() : inst.ApplyWindows()); }
+        public static void Apply() { if (inst == null || busy || pack == null || !(State == St.Available || (State == St.Error && ApplyStarted))) return; ApplyStarted = true; Progress = 0; inst.StartCoroutine(IsAndroid ? inst.ApplyAndroid() : inst.ApplyWindows()); }
 
         static void Log(string s) { Debug.Log("[JSR] ACTUALIZADOR " + s); }
         static bool TryVer(string s, out Version v) { v = null; if (string.IsNullOrEmpty(s)) return false; s = s.Trim().TrimStart('v', 'V'); int dash = s.IndexOfAny(new[] { '-', '+', ' ' }); if (dash > 0) s = s.Substring(0, dash); return Version.TryParse(s, out v); }
@@ -69,7 +72,7 @@ namespace JetSkiRivals.Meta
             if (err == null && (rel == null || string.IsNullOrEmpty(rel.tag_name) || rel.assets == null)) err = "GitHub no devolvió una versión válida.";
             if (err != null) { State = St.Error; Status = err; Log("ERROR " + err); busy = false; yield break; }
             LatestVersion = rel.tag_name.Trim().TrimStart('v', 'V'); ReleaseUrl = rel.html_url ?? "";
-            bool newer = TryVer(LatestVersion, out var rv) && TryVer(LocalVersion, out var lv) && rv > lv;
+            bool newer = TryVer(LatestVersion, out var rv) && TryVer(LocalVersion, out var lv) && rv > lv; NewVersion = newer; Dismissed = false; ApplyStarted = false;
             Log($"local={LocalVersion} github={LatestVersion} mas_nueva={newer} sistema={(IsAndroid ? "Android" : "Windows")}");
             if (!newer && !verify) { State = St.UpToDate; Status = $"Tenés la última versión ({LocalVersion})."; busy = false; yield break; }
 
@@ -116,8 +119,52 @@ namespace JetSkiRivals.Meta
 
         IEnumerator ApplyAndroid()
         {
-            busy = true; Status = "Se abrió la descarga del APK en tu navegador. Cuando termine, tocá el archivo para instalar (si Android pregunta, permití «instalar apps de esta fuente»)."; State = St.Done;
-            Log("Android: abrir " + pack.browser_download_url); Application.OpenURL(pack.browser_download_url); busy = false; yield break;
+            busy = true; State = St.Downloading; Progress = 0; string apk = Path.Combine(Application.temporaryCachePath, "JetSkiRivals-update.apk");
+            try { if (File.Exists(apk)) File.Delete(apk); } catch { }
+            Status = "Descargando la versión " + LatestVersion + "…"; Log("Android: descargando " + pack.browser_download_url);
+            using (var rq = new UnityWebRequest(pack.browser_download_url, "GET") { downloadHandler = new DownloadHandlerFile(apk) { removeFileOnAbort = true } })
+            {
+                rq.SetRequestHeader("User-Agent", "JetSkiRivals"); var op = rq.SendWebRequest();
+                while (!op.isDone) { Progress = DownloadFraction(rq) * .92f; Status = $"Descargando la versión {LatestVersion}…  {rq.downloadedBytes / 1048576} MB de {Math.Max(1, pack.size) / 1048576} MB"; yield return null; }
+                if (rq.result != UnityWebRequest.Result.Success) { Fail("Falló la descarga: " + rq.error); yield break; }
+            }
+            State = St.Working; Status = "Comprobando la descarga…"; float prog = 0; var t1 = Task.Run(() => Sha256(apk, p => prog = p));
+            while (!t1.IsCompleted) { Progress = .92f + prog * .06f; yield return null; }
+            if (t1.IsFaulted || (!string.IsNullOrEmpty(man.apkSha) && !string.Equals(t1.Result, man.apkSha, StringComparison.OrdinalIgnoreCase))) { Fail("La descarga llegó dañada (no coincide el SHA-256). Probá de nuevo."); yield break; }
+            Progress = .99f; Status = "Abriendo el instalador de Android…"; yield return null;
+            bool ok = InstallApk(apk); Progress = 1f; State = St.Done;
+            if (ok) Status = "Descarga lista. Tocá «Instalar» en la pantalla de Android (si pregunta, permití instalar apps de esta fuente).";
+            else { Application.OpenURL(pack.browser_download_url); Status = "No pude abrir el instalador desde el juego: se abrió la descarga en tu navegador. Cuando termine, tocá el archivo para instalar."; }
+            Log("Android: instalador " + (ok ? "abierto" : "no disponible, se abrió el navegador")); busy = false;
+        }
+
+        static float DownloadFraction(UnityWebRequest rq) { float f = rq.downloadProgress; if (pack != null && pack.size > 0) f = Mathf.Max(f, Mathf.Clamp01(rq.downloadedBytes / (float)pack.size)); return Mathf.Clamp01(f); }
+
+        /// <summary>Abre el instalador de paquetes de Android con el APK descargado (FileProvider declarado en Assets/Plugins/Android). Devuelve false si algo falla.</summary>
+        static bool InstallApk(string path)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var act = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var file = new AndroidJavaObject("java.io.File", path))
+                using (var fp = new AndroidJavaClass("androidx.core.content.FileProvider"))
+                {
+                    string authority = act.Call<string>("getPackageName") + ".jsrfiles";
+                    using (var uri = fp.CallStatic<AndroidJavaObject>("getUriForFile", act, authority, file))
+                    using (var intent = new AndroidJavaObject("android.content.Intent", "android.intent.action.VIEW"))
+                    {
+                        intent.Call<AndroidJavaObject>("setDataAndType", uri, "application/vnd.android.package-archive");
+                        intent.Call<AndroidJavaObject>("addFlags", 1 | 0x10000000);   // FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK
+                        act.Call("startActivity", intent); return true;
+                    }
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[JSR] ACTUALIZADOR instalar APK: " + e.Message); return false; }
+#else
+            return false;
+#endif
         }
 
         IEnumerator ApplyWindows()
@@ -135,15 +182,16 @@ namespace JetSkiRivals.Meta
             using (var rq = new UnityWebRequest(pack.browser_download_url, "GET") { downloadHandler = new DownloadHandlerFile(zip) { removeFileOnAbort = true } })
             {
                 rq.SetRequestHeader("User-Agent", "JetSkiRivals"); var op = rq.SendWebRequest();
-                while (!op.isDone) { Progress = rq.downloadProgress; Status = $"Descargando la versión {LatestVersion}… {Mathf.RoundToInt(Progress * 100)} %  ({rq.downloadedBytes / 1048576} MB de {Math.Max(1, pack.size) / 1048576} MB)"; yield return null; }
+                while (!op.isDone) { Progress = DownloadFraction(rq) * .80f; Status = $"Descargando la versión {LatestVersion}…  {rq.downloadedBytes / 1048576} MB de {Math.Max(1, pack.size) / 1048576} MB"; yield return null; }
                 if (rq.result != UnityWebRequest.Result.Success) { Fail("Falló la descarga: " + rq.error); yield break; }
             }
-            State = St.Working; Status = "Comprobando la descarga…"; Progress = 0; float prog = 0; var t1 = Task.Run(() => Sha256(zip, p => prog = p));
-            while (!t1.IsCompleted) { Progress = prog; yield return null; }
+            State = St.Working; Status = "Comprobando la descarga…"; Progress = .80f; float prog = 0; var t1 = Task.Run(() => Sha256(zip, p => prog = p));
+            while (!t1.IsCompleted) { Progress = .80f + prog * .08f; yield return null; }
             if (t1.IsFaulted || (!string.IsNullOrEmpty(man.zipSha) && !string.Equals(t1.Result, man.zipSha, StringComparison.OrdinalIgnoreCase))) { Fail("La descarga llegó dañada (no coincide el SHA-256). Probá de nuevo."); yield break; }
-            Status = "Descomprimiendo…"; Progress = 1f; var t2 = Task.Run(() => System.IO.Compression.ZipFile.ExtractToDirectory(zip, neu)); while (!t2.IsCompleted) yield return null;
+            Status = "Descomprimiendo…"; Progress = .90f; var t2 = Task.Run(() => System.IO.Compression.ZipFile.ExtractToDirectory(zip, neu)); while (!t2.IsCompleted) yield return null;
             if (t2.IsFaulted) { Fail("No pude descomprimir la actualización: " + t2.Exception?.GetBaseException().Message); yield break; }
 
+            Progress = .97f;
             string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, bat = Path.Combine(tmp, "actualizar.bat"); int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
             var sb = new StringBuilder();
             sb.AppendLine("@echo off"); sb.AppendLine("chcp 65001 >nul"); sb.AppendLine(":esperar");
@@ -151,7 +199,7 @@ namespace JetSkiRivals.Meta
             sb.AppendLine($"robocopy \"{neu}\" \"{root}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul");
             sb.AppendLine($"start \"\" \"{exe}\""); sb.AppendLine($"rmdir /s /q \"{neu}\""); sb.AppendLine($"del \"{zip}\"");
             File.WriteAllText(bat, sb.ToString(), new UTF8Encoding(false));
-            Status = "Listo. Reiniciando el juego con la versión nueva…"; State = St.Done; Log($"aplicando: bat={bat} pid={pid}");
+            Status = "Listo. Reiniciando el juego con la versión nueva…"; State = St.Done; Progress = 1f; Log($"aplicando: bat={bat} pid={pid}");
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c \"\"{bat}\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = tmp });
             yield return new WaitForSecondsRealtime(.8f); Application.Quit();
         }

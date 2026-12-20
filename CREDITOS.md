@@ -26,7 +26,8 @@ Pendiente: piloto con bermudas (MPFB/Mixamo), segunda moto para comparar, boyas 
 | Agua, cielo, estrellas, nubes, olas, partículas, menús, botones, iconos, **música** (3 temas: menú, día, noche) y sonidos (motor con aceleración, turbina, turbo, petardeo, chapoteo, cuenta atrás, meta, oleaje, clics, hover, monedas) | Generados por código: shaders `JSRWater/JSRSky/JSRParticle`, `UiKit.cs`, `GameAudio.cs`, `GameMusic.cs` (síntesis, sin samples ni bibliotecas de audio) | Propios | No usan archivos ni bibliotecas externas: sin licencias que atribuir. |
 | Circuito: boyas, puertas, meta, islas, palmeras, rocas, rampas, plataformas de impulso, monedas, barriles, faro | Generados por código (`BuildBayScene.cs`, `BuildFeatures.cs`) | Propios | Provisionales: primitivas con colores planos |
 | Modo POWER-UPS: caja de objetos («?»), torpedo, barril explosivo, escudo y sus sonidos | Generados por código (`BuildPowerUps.cs`, `PowerUpManager.cs`, `GameAudio.cs`) | Propios | Texturas y sonidos procedurales; ningún recurso externo |
-| Teclado en pantalla, controles táctiles y actualizador desde GitHub | Código propio (`UiKit.Editor.cs`, `LocalInput.cs`, `Updater.cs`) | Propios | Sin bibliotecas externas |
+| Ícono del juego (`JSR_Icono.png`, acceso directo del escritorio y app de Android) | Imagen que aportó el usuario. No trae autor ni licencia verificados. | **NO VERIFICADA.** | Recortes y versión adaptativa (fondo azul + imagen al 62 %). **No está en el repositorio público** (`Assets/Art/Icono/` excluida); las versiones compiladas sí la llevan. |
+| Teclado en pantalla, controles táctiles, niveles de calidad gráfica y actualizador desde GitHub | Código propio (`UiKit.Editor.cs`, `LocalInput.cs`, `Updater.cs`) | Propios | Sin bibliotecas externas |
 
 Notas:
 - **Retirada la moto anterior** (Mint, `jet-ski.glb`): era de origen IA y se borró del proyecto y de las compilaciones.

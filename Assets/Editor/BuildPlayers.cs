@@ -19,7 +19,7 @@ public static class BuildPlayers
     static void AplicarVersion()
     {
         string v = System.IO.File.Exists("version.txt") ? System.IO.File.ReadAllText("version.txt").Trim() : "0.0.1"; var p = v.Split('.'); int Num(int i) => p.Length > i && int.TryParse(p[i], out var n) ? n : 0;
-        PlayerSettings.bundleVersion = v; PlayerSettings.Android.bundleVersionCode = Num(0) * 10000 + Num(1) * 100 + Num(2); Debug.Log($"VERSION {v} (código Android {PlayerSettings.Android.bundleVersionCode})");
+        AplicarIcono.Aplicar(); PlayerSettings.bundleVersion = v; PlayerSettings.Android.bundleVersionCode = Num(0) * 10000 + Num(1) * 100 + Num(2); Debug.Log($"VERSION {v} (código Android {PlayerSettings.Android.bundleVersionCode})");
     }
 
     [MenuItem("JetSkiRivals/Compilar Windows x64 (desarrollo)")]

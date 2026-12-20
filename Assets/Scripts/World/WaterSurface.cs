@@ -15,7 +15,7 @@ namespace JetSkiRivals.World
 
         public void Rebuild(int quality)
         {
-            int seg = quality == 0 ? 56 : quality == 1 ? 80 : 112; float gr = quality == 0 ? 1.09f : quality == 1 ? 1.07f : 1.055f; int rg = Mathf.CeilToInt(Mathf.Log(4000f / firstRadius) / Mathf.Log(gr));
+            var pr = Settings.Presets[Mathf.Clamp(quality, 0, Settings.Presets.Length - 1)]; int seg = pr.waterSeg; float gr = pr.waterGrowth; int rg = Mathf.CeilToInt(Mathf.Log(4000f / firstRadius) / Mathf.Log(gr));
             var verts = new Vector3[1 + rg * seg]; verts[0] = Vector3.zero; float r = firstRadius;
             for (int j = 0; j < rg; j++) { for (int s = 0; s < seg; s++) { float a = s * Mathf.PI * 2f / seg; verts[1 + j * seg + s] = new Vector3(Mathf.Sin(a) * r, 0, Mathf.Cos(a) * r); } r *= gr; }
             var tris = new System.Collections.Generic.List<int>();

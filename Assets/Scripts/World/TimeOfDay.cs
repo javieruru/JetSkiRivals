@@ -74,7 +74,7 @@ namespace JetSkiRivals.World
         int WantedIndex() { var rs = RoomState.Instance; return rs != null && rs.IsSpawned ? Mathf.Clamp(rs.TimeOfDay.Value, 0, 3) : Settings.Tod; }
 
         public void SetImmediate(int i) { current = target = i; live = Presets[i]; blend = 1; Apply(live); probeAt = Application.isPlaying ? Time.time + .15f : 0; }
-        public void OnQualityChanged() { if (bloom != null) bloom.active = Settings.Quality > 0; }
+        public void OnQualityChanged() { if (bloom != null) bloom.active = Settings.Current.bloom; }
 
         void Update()
         {

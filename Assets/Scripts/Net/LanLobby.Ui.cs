@@ -47,7 +47,6 @@ namespace JetSkiRivals.Net
                 case Screen_.Controls: ControlsMenu(W, H); break;
             }
             if (screen == Screen_.Menu || screen == Screen_.Solo) TimePicker(W, H);
-            UpdateBanner(W, H);
         }
 
         void TimePicker(float W, float H)
@@ -202,7 +201,7 @@ namespace JetSkiRivals.Net
             float ix = x + pad, iw = 480, cy = y + 14;
             UiKit.Label(new Rect(ix, cy, iw, 54), "AJUSTES", 44, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 58;
             UiKit.Label(new Rect(ix, cy, iw, 22), "ALIAS", 15, UiKit.Mute); cy += 24; alias = UiKit.Field(new Rect(ix, cy, iw, 50), alias, 16, 26, TextAnchor.MiddleLeft, UiKit.FieldMode.Text, "TU ALIAS (nombre en las carreras)"); roomName = "Sala de " + alias; PlayerPrefs.SetString(hostPrefsKey, alias); cy += 62;
-            UiKit.Label(new Rect(ix, cy, iw, 22), "CALIDAD GRÁFICA   ·   Baja es ideal para el celular", 15, UiKit.Mute); cy += 24; int q = UiKit.Seg(new Rect(ix, cy, iw, 50), Settings.QualityNames, Settings.Quality, 21); if (q != Settings.Quality) { Settings.Quality = q; Settings.ApplyQuality(); } cy += 58;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "CALIDAD GRÁFICA   ·   PATATA: para celulares lentos", 15, UiKit.Mute); cy += 24; int q = UiKit.Seg(new Rect(ix, cy, iw, 50), Settings.QualityNames, Settings.Quality, 14); if (q != Settings.Quality) { Settings.Quality = q; Settings.ApplyQuality(); } cy += 58;
             float hw2 = (iw - 14) / 2;
             UiKit.Label(new Rect(ix, cy, hw2, 22), "PING EN PANTALLA", 15, UiKit.Mute); UiKit.Label(new Rect(ix + hw2 + 14, cy, hw2, 22), "SONIDO", 15, UiKit.Mute); cy += 24;
             showPingHud = UiKit.Seg(new Rect(ix, cy, hw2, 50), new[] { "NO", "SÍ" }, showPingHud ? 1 : 0, 21) == 1; Settings.ShowPing = showPingHud;
@@ -233,14 +232,33 @@ namespace JetSkiRivals.Net
             if (Updater.CanApply && UiKit.Button(new Rect(rx, ry, rw, 58), Application.platform == RuntimePlatform.Android ? "DESCARGAR LA ACTUALIZACIÓN" : "ACTUALIZAR AHORA", K.Orange, free, 24)) Updater.Apply();
         }
 
-        // ---------------------------------------------------------------- banner de actualización (todas las pantallas del menú)
-        void UpdateBanner(float W, float H)
+        // ---------------------------------------------------------------- ventana de actualización (centro de la pantalla, bloquea todo lo demás)
+        void UpdateModal(float W, float H)
         {
-            if (screen == Screen_.Settings || screen == Screen_.Controls) return;   // ahí ya está el bloque ACTUALIZACIONES
-            var st = Updater.State; var r = new Rect(W - 450, 80, 420, 64);
-            if (st == Updater.St.Available) { if (UiKit.Button(r, "¡VERSIÓN NUEVA " + Updater.LatestVersion + "!", K.Orange, !Updater.IsBusy, 22, "PULSÁ ACÁ PARA ACTUALIZAR")) Updater.Apply(); }
-            else if (st == Updater.St.Downloading || st == Updater.St.Working) { UiKit.Panel(r, true); UiKit.Label(new Rect(r.x + 14, r.y + 6, r.width - 28, 28), Updater.Status, 14, UiKit.White, TextAnchor.MiddleLeft, false, false, false); UiKit.Bar(new Rect(r.x + 14, r.y + 40, r.width - 28, 16), Updater.Progress, UiKit.Cyan); }
-            else if (st == Updater.St.Done) { UiKit.Panel(r, true); UiKit.Label(new Rect(r.x + 14, r.y + 4, r.width - 28, r.height - 8), Updater.Status, 13, UiKit.Gold, TextAnchor.MiddleLeft, false, false, false, true); }
+            var st = Updater.State; bool started = Updater.ApplyStarted, err = st == Updater.St.Error, done = st == Updater.St.Done, android = Application.platform == RuntimePlatform.Android;
+            if (Event.current.type == EventType.Repaint) { var old = GUI.color; GUI.color = new Color(0, 0, 0, .8f); GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture); GUI.color = old; }
+            float pw = Mathf.Min(W - 40, 780), ph = started ? 440 : 380; var r = new Rect((W - pw) / 2, (H - ph) / 2, pw, ph); UiKit.Panel(r); UiKit.Panel(r);   // dos capas: bien opaca
+            float ix = r.x + 36, iw = r.width - 72, cy = r.y + 24;
+            UiKit.Label(new Rect(ix, cy, iw, 56), Updater.NewVersion ? "¡HAY UNA VERSIÓN NUEVA!" : "HAY ARCHIVOS DISTINTOS", 46, UiKit.Orange, TextAnchor.MiddleCenter, true, true); cy += 62;
+            UiKit.Label(new Rect(ix, cy, iw, 30), Updater.NewVersion ? $"Versión {Updater.LatestVersion}   ·   la tuya es la {Updater.LocalVersion}" : $"Tu juego no coincide con la versión {Updater.LatestVersion} de GitHub", 20, UiKit.White, TextAnchor.MiddleCenter, false); cy += 40;
+            string info = android ? "Se descarga el APK y se abre el instalador de Android: tocá «Instalar»." : "Se descarga e instala sola: el juego se cierra un momento y se vuelve a abrir.";
+            UiKit.Label(new Rect(ix, cy, iw, 52), info + "\nSi no actualizás, no vas a poder jugar en LAN con los que ya tienen la versión nueva.", 16, UiKit.Mute, TextAnchor.UpperCenter, false, false, false, true); cy += 70;
+            if (!started)
+            {
+                if (UiKit.Button(new Rect(ix + 40, cy, iw - 80, 74), "ACTUALIZAR AHORA", K.Orange, true, 34)) Updater.Apply();
+                return;
+            }
+            // al tocar ACTUALIZAR: abajo aparece la barra de progreso con el porcentaje en el medio
+            var btn = new Rect(ix + 40, cy, iw - 80, 56); if (!err && !done) UiKit.Button(btn, "ACTUALIZANDO…", K.Dark, false, 24); cy += 66;
+            UiKit.Label(new Rect(ix, cy, iw, 44), Updater.Status, 15, err ? UiKit.Bad : done ? UiKit.Gold : UiKit.White, TextAnchor.MiddleCenter, false, false, false, true); cy += 50;
+            var bar = new Rect(ix, cy, iw, 44); UiKit.Bar(bar, Updater.Progress, err ? UiKit.Bad : UiKit.Cyan);
+            UiKit.Label(bar, Mathf.RoundToInt(Mathf.Clamp01(Updater.Progress) * 100f) + " %", 26, UiKit.White, TextAnchor.MiddleCenter, true, false, true); cy += 58;
+            if (err)
+            {
+                float bw = (iw - 16) / 2;
+                if (UiKit.Button(new Rect(ix, cy, bw, 52), "REINTENTAR", K.Orange, !Updater.IsBusy, 22)) Updater.Apply();
+                if (UiKit.Button(new Rect(ix + bw + 16, cy, bw, 52), "SEGUIR SIN ACTUALIZAR", K.Ghost, true, 16)) Updater.Dismiss();
+            }
         }
 
         // ---------------------------------------------------------------- controles táctiles

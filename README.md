@@ -25,7 +25,12 @@ Al abrir el juego busca la última *release* de este repositorio. Si la versión
 
 - **Windows**: descarga `JetSkiRivals-Windows.zip`, lo descomprime, cierra el juego, copia los archivos nuevos y lo vuelve a abrir.
 - **Android**: abre la descarga de `JetSkiRivals-Android.apk` en el navegador; al terminar, tocá el archivo para instalar. El APK nuevo tiene que estar firmado con la misma clave que el instalado (si no, Android pide desinstalar el anterior).
+- Cuando hay una versión nueva aparece una ventana en el centro de la pantalla (no deja tocar nada más): al pulsar **ACTUALIZAR AHORA** se ve una barra con el porcentaje.
 - En **Ajustes → Actualizaciones** hay botones para *Buscar* y *Verificar archivos* a mano.
+
+### Calidad gráfica
+
+En **Ajustes** hay 6 niveles: **PATATA**, **MUY BAJA**, **BAJA**, **MEDIA**, **ALTA** y **ULTRA** (resolución interna, sombras, detalle de modelos y texturas, agua, brillo y antialiasing). En el celular se empieza en BAJA; si va lento, probá MUY BAJA o PATATA.
 
 ## Controles
 
