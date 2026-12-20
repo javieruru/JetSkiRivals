@@ -65,8 +65,9 @@ namespace JetSkiRivals.Net
                 if (a[i] == "-hoplog") { Gameplay.SkiFx.LogHops = true; Gameplay.JetSkiController.LogHops = true; } if (a[i] == "-shotair" && i + 1 < a.Length) Gameplay.SkiFx.ShotAirPath = a[i + 1];
                 if (a[i] == "-missiondone") Profile.DebugFillMissions();   // solo pruebas: deja las misiones de hoy completas y las de la semana a la mitad
                 if (a[i] == "-selftouch") LocalInput.SelfTest();
-                if (a[i] == "-padtest") { LocalInput.PadSelfTest(); StartCoroutine(KeyTest()); }
-                if (a[i] == "-paddrag") StartCoroutine(PadDragTest());   // solo pruebas: arrastra botones con un ratón falso y guarda   // solo pruebas: botones personalizados y teclas configurables
+                if (a[i] == "-giveitem" && i + 1 < a.Length) PowerUpManager.TestItem = int.Parse(a[i + 1]); if (a[i] == "-giveat" && i + 1 < a.Length) PowerUpManager.TestAt = int.Parse(a[i + 1]); if (a[i] == "-noghost") PowerUpManager.NoGhost = true;   // solo pruebas: da un objeto al humano y registra qué pasa
+                if (a[i] == "-padtest") { LocalInput.PadSelfTest(); StartCoroutine(KeyTest()); }   // solo pruebas: botones personalizados y teclas configurables
+                if (a[i] == "-paddrag") StartCoroutine(PadDragTest());   // solo pruebas: arrastra botones con un ratón falso y guarda
                 if (a[i] == "-autohost") StartHost();
                 if (a[i] == "-autojoin" && i + 1 < a.Length) { ip = a[i + 1]; Join(); }
                 if (a[i] == "-simdelay" && i + 1 < a.Length) PingService.SimMs = int.Parse(a[i + 1]);

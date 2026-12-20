@@ -30,6 +30,10 @@ namespace JetSkiRivals.Net
 
         // ---------------- servidor ----------------
         class Srv { public int id, kind, owner, target, idx; public float speed, life, age; public Vector3 pos; public float yaw; }
+        class Ghost { public Collider[] a, b; public double until; }
+        readonly List<Ghost> ghosts = new List<Ghost>();
+        // solo pruebas (-giveitem N -giveat S -noghost): le da un objeto al humano a los S segundos de la largada y registra qué pasa
+        public static int TestItem, TestAt = 3; public static bool NoGhost; bool testFired; PlayerSki testMe; double testUntil, testNext;
         readonly List<Srv> srv = new List<Srv>(); double[] boxBack; readonly System.Random rng = new System.Random(); int nextId = 1; float pubT;
 
         void Awake() { Instance = this; Hazards = new NetworkList<Hazard>(); PowerUps.Build(); }
@@ -39,16 +43,55 @@ namespace JetSkiRivals.Net
         {
             if (!IsServer || !IsSpawned) return;
             srv.Clear(); Hazards.Clear(); BoxMask.Value = 0; if (boxBack != null) Array.Clear(boxBack, 0, boxBack.Length);
+            ClearGhosts(); testFired = false; testMe = null;
         }
 
         static PlayerSki FindSlot(int slot) { foreach (var s in PlayerSki.Registry.All) if (s != null && s.Slot.Value == slot) return s; return null; }
         int IndexOf(int id) { for (int i = 0; i < Hazards.Count; i++) if (Hazards[i].id == id) return i; return -1; }
 
+        // ---- oleada: quien la tira pasa «a través» de los frenados unos segundos (si no, choca por detrás con los que acaba de frenar y pierde velocidad él) ----
+        void AddGhost(PlayerSki x, PlayerSki y, double until)
+        {
+            if (NoGhost || x == null || y == null) return; var ca = x.GetComponentsInChildren<Collider>(); var cb = y.GetComponentsInChildren<Collider>();
+            foreach (var p in ca) foreach (var q in cb) if (p != null && q != null) Physics.IgnoreCollision(p, q, true);
+            ghosts.Add(new Ghost { a = ca, b = cb, until = until });
+        }
+        static void SetGhost(Ghost g, bool ignore) { foreach (var p in g.a) foreach (var q in g.b) if (p != null && q != null) Physics.IgnoreCollision(p, q, ignore); }
+        void ClearGhosts() { foreach (var g in ghosts) SetGhost(g, false); ghosts.Clear(); }
+
+        /// <summary>A quién va el torpedo: el que va justo adelante del que lo tira; si no hay, o si lo perdió, el rival en carrera más cercano.</summary>
+        PlayerSki PickTarget(PlayerSki owner, Vector3 from, bool firstChoiceAhead)
+        {
+            if (firstChoiceAhead && owner != null) foreach (var o in PlayerSki.Registry.All) if (o != null && o != owner && !o.finishedServer && o.RaceRank.Value == owner.RaceRank.Value - 1) return o;
+            PlayerSki best = null; float bd = float.MaxValue;
+            foreach (var o in PlayerSki.Registry.All)
+            {
+                if (o == null || o == owner || o.finishedServer) continue; var d = o.transform.position - from; d.y = 0; if (d.sqrMagnitude < bd) { bd = d.sqrMagnitude; best = o; }
+            }
+            return best;
+        }
+
+        void TestStep(RoomState rs, double now, List<PlayerSki> skis)
+        {
+            if (TestItem != 0 && !testFired && now > rs.GoTime.Value + TestAt)
+            {
+                foreach (var s in skis) if (s != null && !s.finishedServer && (testMe == null || s.RaceRank.Value > testMe.RaceRank.Value)) testMe = s;   // el último de la carrera (así tiene a todos adelante)
+                if (testMe != null) { testFired = true; testMe.Item.Value = TestItem; testMe.ItemAt.Value = now; testUntil = now + 8; testNext = 0; Debug.Log($"[JSR] PRUEBA doy {PowerUps.Name(TestItem)} a {testMe.Alias.Value} (puesto {testMe.RaceRank.Value}/{skis.Count})"); ServerUse(testMe); }
+            }
+            if (testMe == null || now > testUntil || now < testNext) return; testNext = now + .25;
+            var sb = new System.Text.StringBuilder($"[JSR] PRUEBA t={testUntil - now:0.0} {testMe.Alias.Value}: puesto {testMe.RaceRank.Value} v={testMe.SpeedKmh / 3.6f:0.0}m/s");
+            foreach (var o in skis) if (o != null && o != testMe) sb.Append($" | {o.Alias.Value} p{o.RaceRank.Value} v={o.SpeedKmh / 3.6f:0.0} d={(o.transform.position - testMe.transform.position).magnitude:0.0}");
+            foreach (var h in srv) if (h.kind == PowerUps.Torpedo) { var tg = h.target >= 0 ? FindSlot(h.target) : null; sb.Append($" || TORPEDO edad={h.age:0.0} v={h.speed:0.0} -> {(tg != null ? tg.Alias.Value.ToString() : "?")} d={(tg != null ? (tg.transform.position - h.pos).magnitude : -1f):0.0}"); }
+            Debug.Log(sb.ToString());
+        }
+
         void FixedUpdate()
         {
             if (!IsServer || !IsSpawned) return; var rs = RoomState.Instance; if (rs == null) return;
-            if (!(rs.ItemsOn.Value && rs.Phase.Value == 2 && rs.CanDrive)) { if (rs.Phase.Value != 2 && (srv.Count > 0 || Hazards.Count > 0 || BoxMask.Value != 0)) ServerReset(); return; }
+            if (!(rs.ItemsOn.Value && rs.Phase.Value == 2 && rs.CanDrive)) { if (rs.Phase.Value != 2 && (srv.Count > 0 || Hazards.Count > 0 || BoxMask.Value != 0 || ghosts.Count > 0)) ServerReset(); return; }
             double now = NetworkManager.ServerTime.Time; float dt = Time.fixedDeltaTime; var skis = PlayerSki.Registry.All; var boxes = PowerUps.Boxes;
+            for (int gi = ghosts.Count - 1; gi >= 0; gi--) if (now > ghosts[gi].until) { SetGhost(ghosts[gi], false); ghosts.RemoveAt(gi); }
+            TestStep(rs, now, skis);
 
             // --- cajas: se reponen a los pocos segundos; quien pasa sin objeto se lleva uno ---
             int mask = BoxMask.Value, nm = mask;
@@ -73,15 +116,27 @@ namespace JetSkiRivals.Net
                 var h = srv[k]; h.life -= dt; h.age += dt; bool dead = h.life <= 0f; PlayerSki owner = FindSlot(h.owner);
                 if (h.kind == PowerUps.Torpedo)
                 {
-                    var tgt = h.target >= 0 ? FindSlot(h.target) : null; if (tgt != null && tgt.finishedServer) tgt = null;
-                    Vector3 want; if (tgt != null) want = tgt.transform.position - h.pos; else { h.idx = TrackData.Nearest(h.pos, h.idx, 40); want = TrackData.Pts[TrackData.Ahead(h.idx, 18f)] - h.pos; }
-                    want.y = 0; var fw = Quaternion.Euler(0, h.yaw, 0) * Vector3.forward; float ang = Vector3.SignedAngle(fw, want, Vector3.up); h.yaw += Mathf.Clamp(ang, -PowerUps.TorpedoTurn * dt, PowerUps.TorpedoTurn * dt);
-                    fw = Quaternion.Euler(0, h.yaw, 0) * Vector3.forward; h.pos += fw * h.speed * dt; h.pos.y = WaveField.Height(h.pos.x, h.pos.z) + .7f;
-                    foreach (var s in skis)
+                    var tgt = h.target >= 0 ? FindSlot(h.target) : null;
+                    if (tgt == null || tgt.finishedServer) { tgt = PickTarget(owner, h.pos, false); h.target = tgt != null ? tgt.Slot.Value : -1; }   // perdió a su objetivo: busca al más cercano
+                    if (tgt == null) { dead = true; Debug.Log($"[JSR] TORPEDO sin nadie a quien perseguir (edad {h.age:0.0}s)"); }
+                    else
                     {
-                        if (s == null || s == owner || s.finishedServer || s.Ctl.Immune && !s.Shield.Value) continue;
-                        var d = s.transform.position - h.pos; d.y = 0; if (d.sqrMagnitude > PowerUps.TorpedoHit * PowerUps.TorpedoHit) continue;
-                        HitSki(s, h.pos, owner, "torpedo"); dead = true; break;
+                        Vector3 to = tgt.transform.position - h.pos; to.y = 0; float dist = to.magnitude;
+                        Vector3 tv = tgt.transform.forward * (tgt.SpeedKmh / 3.6f); tv.y = 0;
+                        // va siempre más rápido que su objetivo y, si tarda, acelera: no puede quedarse atrás ni dando vueltas
+                        float need = Mathf.Max(PowerUps.TorpedoSpeed, tv.magnitude + PowerUps.TorpedoOver) + Mathf.Max(0f, h.age - 3f) * PowerUps.TorpedoRamp;
+                        h.speed = Mathf.MoveTowards(h.speed, Mathf.Min(need, 95f), 70f * dt);
+                        Vector3 want = to + tv * Mathf.Clamp(dist / Mathf.Max(h.speed, 1f), 0f, 1.1f);   // apunta adelante de la moto, donde va a estar
+                        float turn = PowerUps.TorpedoTurn * (1f + 5f * Mathf.Clamp01(1f - dist / 30f)) + Mathf.Max(0f, h.age - 4f) * 60f;   // de cerca gira cerrado: no orbita alrededor
+                        var fw = Quaternion.Euler(0, h.yaw, 0) * Vector3.forward; want.y = 0; float ang = Vector3.SignedAngle(fw, want, Vector3.up); h.yaw += Mathf.Clamp(ang, -turn * dt, turn * dt);
+                        fw = Quaternion.Euler(0, h.yaw, 0) * Vector3.forward; h.pos += fw * h.speed * dt; h.pos.y = WaveField.Height(h.pos.x, h.pos.z) + .7f;
+                        foreach (var s in skis)
+                        {
+                            if (s == null || s == owner || s.finishedServer) continue; bool isT = s == tgt;
+                            var d = s.transform.position - h.pos; d.y = 0; float rr = isT ? PowerUps.TorpedoHit * 1.4f : PowerUps.TorpedoHit; if (d.sqrMagnitude > rr * rr) continue;
+                            if (s.Ctl.Immune && !s.Shield.Value) { if (isT) { FxRpc(9, h.pos, s.Slot.Value); dead = true; Debug.Log($"[JSR] TORPEDO llegó a {s.Alias.Value} pero estaba protegido (edad {h.age:0.0}s)"); break; } continue; }   // llegó a una moto que acababa de recibir un golpe: explota ahí, no se queda dando vueltas
+                            HitSki(s, h.pos, owner, "torpedo"); dead = true; Debug.Log($"[JSR] TORPEDO impacto a los {h.age:0.0}s"); break;
+                        }
                     }
                 }
                 else if (h.age >= PowerUps.MineArm || owner == null)
@@ -93,6 +148,7 @@ namespace JetSkiRivals.Net
                         HitSki(s, h.pos, owner, "barril"); dead = true; break;
                     }
                 }
+                if (dead && h.life <= 0f && h.kind == PowerUps.Torpedo) Debug.Log("[JSR] TORPEDO se acabó el tiempo sin llegar");
                 int li = IndexOf(h.id);
                 if (dead) { srv.RemoveAt(k); if (li >= 0) Hazards.RemoveAt(li); }
                 else if (pub && h.kind == PowerUps.Torpedo && li >= 0) Hazards[li] = new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)h.owner, pos = h.pos, yaw = h.yaw };
@@ -117,7 +173,7 @@ namespace JetSkiRivals.Net
                 case PowerUps.Boost: s.Ctl.PadBoost(PowerUps.BoostSecs); FxRpc(0, tr.position, slot); break;
                 case PowerUps.Torpedo:
                 {
-                    PlayerSki tgt = null; int mine = s.RaceRank.Value; foreach (var o in PlayerSki.Registry.All) if (o != null && o != s && !o.finishedServer && o.RaceRank.Value == mine - 1) tgt = o;
+                    PlayerSki tgt = PickTarget(s, tr.position, true);
                     var pos = tr.position + tr.forward * 3.2f; pos.y = WaveField.Height(pos.x, pos.z) + .7f;
                     var h = new Srv { id = nextId++, kind = PowerUps.Torpedo, owner = slot, target = tgt != null ? tgt.Slot.Value : -1, speed = PowerUps.TorpedoSpeed, life = PowerUps.TorpedoLife, pos = pos, yaw = tr.eulerAngles.y, idx = TrackData.NearestGlobal(pos) };
                     srv.Add(h); Hazards.Add(new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)slot, pos = pos, yaw = h.yaw }); FxRpc(1, pos, slot); break;
@@ -135,6 +191,7 @@ namespace JetSkiRivals.Net
                     {
                         if (o == null || o == s || o.finishedServer || o.RaceRank.Value >= s.RaceRank.Value) continue;   // solo los que van delante
                         if (o.Shield.Value) { o.Shield.Value = false; o.shieldEnd = 0; FxRpc(6, o.transform.position, o.Slot.Value); } else { o.Ctl.Slow(PowerUps.SlowSecs); FxRpc(8, o.transform.position, o.Slot.Value); }
+                        AddGhost(s, o, now + PowerUps.GhostSecs);
                     }
                     break;
             }
@@ -164,6 +221,7 @@ namespace JetSkiRivals.Net
                 case 5: Burst(pos, new Color(1f, .55f, .15f), true); SoundAt(GameAudio.Boom, pos, mine, 1f); if (mine) { FlashUntil = Time.realtimeSinceStartup + .55f; FlashCol = new Color(1f, .25f, .1f); TrackFeaturesView.Banner("¡TE DIERON!", UI.UiKit.Bad, 1.5f); } break;
                 case 6: Burst(pos, new Color(.45f, .8f, 1f), false); SoundAt(GameAudio.ShieldHit, pos, mine, .9f); if (mine) TrackFeaturesView.Banner("¡TE SALVÓ EL ESCUDO!", PowerUps.Col(4), 1.4f); break;
                 case 7: Burst(pos, new Color(1f, .95f, .5f), false, .5f); if (mine) GameAudio.Play(GameAudio.Pickup, .9f); break;
+                case 9: Burst(pos, new Color(1f, .55f, .15f), true, .7f); SoundAt(GameAudio.Boom, pos, mine, .7f); break;
                 case 8: if (mine) { FlashUntil = Time.realtimeSinceStartup + .6f; FlashCol = new Color(.6f, .35f, 1f); TrackFeaturesView.Banner("¡OLEADA! Vas más lento", PowerUps.Col(5), 1.6f); } break;
             }
         }

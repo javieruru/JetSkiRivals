@@ -10,7 +10,7 @@ namespace JetSkiRivals.Race
         public static readonly string[] Names = { "", "IMPULSO", "TORPEDO", "BARRIL", "ESCUDO", "OLEADA" };
         public static readonly string[] Info =
         {
-            "", "Acelerón de 2 segundos", "Persigue al rival que va adelante", "Soltalo atrás: frena a quien lo toque", "Te protege de un golpe", "Frena a todos los que van delante",
+            "", "Acelerón de 2 segundos", "Va directo al rival que va adelante y no falla", "Soltalo atrás: frena a quien lo toque", "Te protege de un golpe", "Frena a todos los que van delante",
         };
         public static readonly Color[] Cols =
         {
@@ -21,7 +21,10 @@ namespace JetSkiRivals.Race
 
         public const float BoxRadius = 3.4f, BoxRespawn = 4f, RevealSecs = 1.1f;
         public const float BoostSecs = 2.4f, ShieldSecs = 9f, StunSecs = 1.5f, SlowSecs = 3.2f;
-        public const float TorpedoSpeed = 40f, TorpedoTurn = 150f, TorpedoLife = 9f, TorpedoHit = 2.3f;
+        public const float TorpedoSpeed = 40f, TorpedoTurn = 150f, TorpedoLife = 14f, TorpedoHit = 2.3f;
+        public const float TorpedoOver = 14f;     // el torpedo siempre va al menos esto (m/s) más rápido que su objetivo
+        public const float TorpedoRamp = 7f;      // y si tarda, acelera cada segundo (m/s) para no quedar persiguiendo
+        public const float GhostSecs = 4.2f;      // oleada: quien la tira atraviesa a los frenados (así no choca con ellos y se frena)
         public const float MineLife = 50f, MineArm = 1.0f, MineHit = 2.3f;
 
         public static Vector3[] Boxes; static bool built; public static void Reset() { built = false; }
