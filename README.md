@@ -8,6 +8,7 @@ Juego arcade de carreras de motos de agua en el Caribe, hecho con **Unity 6** (U
 - **Multijugador LAN** Windows ↔ Android (misma Wi-Fi): crear sala, buscar salas o unirse por IP.
 - **Controles**: teclado, mando y, en el celular, 5 sistemas táctiles para probar (clásico, flechas, inclinar, joystick, mitades).
 - **Agua con física**: gotas con gravedad y ondas, corona al aterrizar, estela de espuma que crece con la velocidad (de color a elección en la tienda), fuegos artificiales al llegar a la meta.
+- **Saltitos por las olas**: a buena velocidad la moto sale despedida un poco al pasar la cresta de una ola, y al caer levanta agua.
 - **Meta automática**: al cruzar la meta la moto frena sola; si ya llegaron todas las personas la carrera termina a los pocos segundos.
 - **Tienda**: mejoras, estilo y **EXTRAS** (multiplicador de monedas hasta x2,0 y color de la estela). **Logros**, **bono diario** con racha, **arranque perfecto** (turbo justo en el «¡YA!»), **A PISTA** (R) y **mirar atrás** (Q).
 - **Menú principal nuevo**: botones inclinados JUGAR / GARAJE / AJUSTES / SALIR, que se manejan con ↑ ↓ y Enter, o con el ratón y el dedo. JUGAR abre CARRERA, MULTIJUGADOR LAN y CONTRARRELOJ.

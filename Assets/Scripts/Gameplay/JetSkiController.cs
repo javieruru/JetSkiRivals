@@ -40,6 +40,11 @@ namespace JetSkiRivals.Gameplay
         }
         Rigidbody rb;
 
+        // mini saltos: al pasar la cresta de una ola a buena velocidad la moto sale despedida un poco hacia arriba, como una de verdad sobre el oleaje
+        public const float HopMinSpeed = 10f;
+        float prevWy, hopRise, hopCd; bool prevInit;
+        public static int TotalHops; public static bool LogHops;   // solo para el registro de pruebas
+
         /// <summary>Plataforma de impulso (solo servidor): empujón al entrar y más velocidad máxima y aceleración mientras dura.</summary>
         public void PadBoost(float secs)
         {
@@ -88,6 +93,23 @@ namespace JetSkiRivals.Gameplay
                     onRamp = true; inWater = true; airHeight = 0f;
                 }
             }
+            // --- mini saltos por las olas: la superficie sube bajo la moto (sr) y, cuando deja de subir (cresta), sigue subiendo un rato ---
+            float sr = prevInit ? (wy - prevWy) / dt : 0f; prevWy = wy; prevInit = true; hopCd -= dt;
+            if (inWater && !onRamp && stunT <= 0f && v > HopMinSpeed)
+            {
+                if (sr > .5f) hopRise = Mathf.Max(hopRise, sr);
+                else if (hopRise > 0f && sr < hopRise * .45f)
+                {
+                    if (hopCd <= 0f && hopRise >= .8f)
+                    {
+                        float k = Mathf.InverseLerp(HopMinSpeed, 30f, v), vyHop = Mathf.Clamp(1.9f + hopRise * .85f + k * 1.1f, 2.3f, 3.6f);
+                        if (vy < vyHop) { var lv = rb.linearVelocity; lv.y = vyHop; rb.linearVelocity = lv; vy = vyHop; depth = Mathf.Min(depth, 0f); inWater = false; TotalHops++; if (LogHops) Debug.Log($"[JSR] HOP vy={vyHop:0.0} subida={hopRise:0.0} v={v:0.0}"); }
+                        hopCd = .8f;
+                    }
+                    hopRise = 0f;
+                }
+            }
+            else hopRise = 0f;
             if (inWater && !onRamp)
             {
                 ay += Mathf.Clamp(springK * depth - springC * vy, 0f, 120f);

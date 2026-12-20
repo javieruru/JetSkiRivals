@@ -59,6 +59,7 @@ namespace JetSkiRivals.Net
                 if (a[i] == "-givecoins" && i + 1 < a.Length) Profile.Give(int.Parse(a[i + 1]));
                 if (a[i] == "-missionclaim") { int t0 = Profile.Coins, t = 0; for (int w = 0; w < 2; w++) for (int k = 0; k < Profile.MissionSlots; k++) t += Profile.ClaimMission(w == 1, k); int b1 = Profile.ClaimBonus(false), b2 = Profile.ClaimBonus(true); Debug.Log($"[JSR] MISIONES cobradas={t} bono_dia={b1} bono_semana={b2} saldo {t0}->{Profile.Coins} pendientes={Profile.MissionsToClaim}"); }
                 if (a[i] == "-menukeys" && i + 1 < a.Length) menuKeys = a[i + 1];
+                if (a[i] == "-hoplog") { Gameplay.SkiFx.LogHops = true; Gameplay.JetSkiController.LogHops = true; } if (a[i] == "-shotair" && i + 1 < a.Length) Gameplay.SkiFx.ShotAirPath = a[i + 1];
                 if (a[i] == "-missiondone") Profile.DebugFillMissions();   // solo pruebas: deja las misiones de hoy completas y las de la semana a la mitad
                 if (a[i] == "-selftouch") LocalInput.SelfTest();
                 if (a[i] == "-autohost") StartHost();

@@ -19,9 +19,10 @@ namespace JetSkiRivals.Gameplay
         ParticleSystem drops, puffs, ripples; ParticleSystem.Particle[] dbuf = new ParticleSystem.Particle[420]; WakeRibbon ribbon;
         Light flameLight, headLight; PlayerSki ps; Rigidbody rb; float turboK, flick; static Mesh flatQuad; bool built;
         bool mineCache; float lastMineCheck;
-        Vector3 vel, lastPos; bool posInit; bool wasFin; float celebT, celebAcc; float airT, minVy, accBow, accStern, accSide, accMist; static Material rippleMat;
+        Vector3 vel, lastPos; bool posInit; bool wasFin; float celebT, celebAcc; float hopPeak, airT, minVy, accBow, accStern, accSide, accMist; static Material rippleMat;
         /// <summary>Sacudón de cámara (0..1): lo sube un aterrizaje fuerte de mi moto y lo baja FollowCamera.</summary>
         public static float CamKick;
+        public static bool LogHops; public static string ShotAirPath;   // solo pruebas: -hoplog y -shotair <png>
 
         void Start() { ps = GetComponent<PlayerSki>(); rb = GetComponent<Rigidbody>(); Build(); }
 
@@ -205,10 +206,12 @@ namespace JetSkiRivals.Gameplay
             // llegada a la meta: fuegos artificiales (más y más tiempo para el ganador)
             bool fin = ps.FinishTime.Value >= 0f; if (fin && !wasFin) celebT = ps.RaceRank.Value == 1 ? 5.5f : ps.RaceRank.Value <= 3 ? 2.6f : 0f; wasFin = fin;
             if (celebT > 0f) { celebT -= dt; celebAcc += dt; if (celebAcc > (ps.RaceRank.Value == 1 ? .22f : .4f)) { celebAcc = 0f; Firework(pos, fwd, right, qf); } }
-            float wy = WaveField.Height(pos.x, pos.z); bool air = pos.y - wy > 1.0f;
+            float wy = WaveField.Height(pos.x, pos.z); bool air = pos.y - wy > .82f;   // .82 = un saltito sobre la ola ya levanta agua
             ribbon.spd01 = spd; ribbon.onWater = !air; ribbon.boost = turboK;
             if (air) { airT += dt; minVy = Mathf.Min(minVy, vel.y); }
-            else { if (airT > .22f) { if (mine && airT > .45f) Meta.Profile.AddJump(); Land(pos, Mathf.Clamp01(-minVy / 12f + airT * .25f), qf, mine); } airT = 0f; minVy = 0f; }
+            else { if (airT > .15f) { if (mine && airT > .75f) Meta.Profile.AddJump(); if (LogHops && ps.IsOwner) Debug.Log($"[JSR] SALTITO aire={airT:0.00}s caida={-minVy:0.0}m/s propia={mine}"); Land(pos, Mathf.Clamp01(-minVy / 12f + airT * .25f), qf, mine); } airT = 0f; minVy = 0f; }
+            if (LogHops && ps.IsOwner) { hopPeak = Mathf.Max(hopPeak, pos.y - wy); if (!air && hopPeak > .8f) { Debug.Log($"[JSR] pico sobre la ola={hopPeak:0.00} m (umbral .86)"); hopPeak = 0f; } if (!air && pos.y - wy < .7f) hopPeak = 0f; }
+            if (air && ps.IsOwner && ShotAirPath != null && airT > .12f) { ScreenCapture.CaptureScreenshot(ShotAirPath); Debug.Log("[JSR] CAPTURA en el aire " + ShotAirPath); ShotAirPath = null; }
             if (air || spd < .1f) return;
 
             float sp2 = spd * spd;

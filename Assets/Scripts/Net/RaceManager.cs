@@ -137,7 +137,7 @@ namespace JetSkiRivals.Net
             GiveReward();
             if (!IsServer) return;
             var sb = new StringBuilder("RESULTADOS"); int i = 1; foreach (var r in Results) sb.Append($" | {i++}. {r.alias} {(r.dnf ? "NO TERMINÓ" : r.time.ToString("F2", ci) + "s")} mejor={r.best.ToString("F2", ci)}{(r.disc ? " (desconectado)" : "")}");
-            UnityEngine.Debug.Log("[JSR] " + sb);
+            sb.Append($" | saltitos de ola={JetSkiRivals.Gameplay.JetSkiController.TotalHops}"); UnityEngine.Debug.Log("[JSR] " + sb);
         }
 
         /// <summary>Premio en monedas de MI carrera (cada dispositivo guarda el suyo). Se entrega una sola vez por carrera.</summary>
