@@ -1,0 +1,61 @@
+using Unity.Netcode;
+using UnityEngine;
+
+namespace JetSkiRivals.Net
+{
+    /// <summary>Estado de sala sincronizado: 0 muelle, 1 cuenta regresiva (reloj del anfitrión), 2 carrera, 3 podio. Laps = vueltas del circuito.</summary>
+    public class RoomState : NetworkBehaviour
+    {
+        public static RoomState Instance;
+        public NetworkVariable<int> Phase = new NetworkVariable<int>();
+        public NetworkVariable<double> GoTime = new NetworkVariable<double>();          // ServerTime del "¡YA!"
+        public NetworkVariable<int> Laps = new NetworkVariable<int>(3);
+        public NetworkVariable<int> TimeOfDay = new NetworkVariable<int>(2);      // 0 mañana, 1 día, 2 atardecer, 3 noche (lo elige el anfitrión)
+        public NetworkVariable<bool> UpgradesOn = new NetworkVariable<bool>(true);   // mejoras de la tienda activas en esta sala
+        public NetworkVariable<bool> ItemsOn = new NetworkVariable<bool>(false);     // modo POWER-UPS: cajas de objetos, torpedos, barriles, escudos
+        public bool CanDrive => Phase.Value == 2 || (Phase.Value == 1 && NetworkManager.ServerTime.Time >= GoTime.Value);
+
+        public static string Notice = ""; public static float NoticeUntil;
+        [Rpc(SendTo.ClientsAndHost)] public void NoticeRpc(string msg) { Notice = msg; UnityEngine.Debug.Log("[JSR] AVISO " + msg); NoticeUntil = Time.realtimeSinceStartup + 4f; }
+        void Awake() { Instance = this; }
+        public override void OnNetworkSpawn() { Instance = this; }
+
+        public string Countdown()
+        {
+            if (Phase.Value != 1 && Phase.Value != 2) return "";
+            double left = GoTime.Value - NetworkManager.ServerTime.Time;
+            if (left > 0) return Mathf.CeilToInt((float)left).ToString();
+            return NetworkManager.ServerTime.Time - GoTime.Value < 1.0 ? "¡YA!" : "";
+        }
+
+        public void ServerStart()
+        {
+            if (!IsServer || Phase.Value != 0) return;
+            BeginRound();
+        }
+
+        /// <summary>Revancha: mismos jugadores, colores, bots y dificultad; sin reconectar.</summary>
+        public void ServerRematch()
+        {
+            if (!IsServer || Phase.Value != 3) return;
+            foreach (var p in PlayerSki.Registry.All) if (p != null) p.Ready.Value = false;
+            BeginRound();
+        }
+
+        void BeginRound()
+        {
+            var rm = RaceManager.Instance; GoTime.Value = NetworkManager.ServerTime.Time + 3.99;
+            if (rm != null) { rm.ResetRound(); rm.PlaceOnGrid(); }   // a la parrilla, tras la línea de salida
+            Phase.Value = 1;
+            CancelInvoke(nameof(Promote)); Invoke(nameof(Promote), 4.2f);
+        }
+        void Promote() { if (IsServer && Phase.Value == 1) Phase.Value = 2; }
+
+        public void ServerBackToPier()
+        {
+            if (!IsServer) return; CancelInvoke(); Phase.Value = 0;
+            RaceManager.Instance?.ResetRound();
+            foreach (var p in PlayerSki.Registry.All) if (p != null) { p.Ready.Value = false; p.ServerResetToSlot(); }
+        }
+    }
+}

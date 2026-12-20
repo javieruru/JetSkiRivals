@@ -1,0 +1,359 @@
+using System.Collections.Generic;
+using Unity.Netcode;
+using UnityEngine;
+using JetSkiRivals.Bots;
+using JetSkiRivals.Gameplay;
+using JetSkiRivals.Inputs;
+using JetSkiRivals.Race;
+using JetSkiRivals.Meta;
+using JetSkiRivals.UI;
+using JetSkiRivals.World;
+using K = JetSkiRivals.UI.UiKit.Kind;
+
+namespace JetSkiRivals.Net
+{
+    /// <summary>Pantallas nuevas: menú principal con moto de vitrina, carrera/contrarreloj, LAN, tienda y garaje, ajustes y sala previa.</summary>
+    public partial class LanLobby
+    {
+        public GameObject vitrina;           // moto de exhibición (la fija BuildBayScene)
+        int shopTab, shopFx; bool confirmReset; float confirmUntil; float coinShown = -1;
+        readonly string[] lapLabels = { "1", "3", "5" }; readonly int[] lapVals = { 1, 3, 5 };
+        static string Cn(int v) => UiKit.Money(v);
+        static string Gold(string s) => "<color=#FFD21F>" + s + "</color>";
+
+        void ShowroomUpdate()
+        {
+            if (vitrina != null) { bool want = !InSession; if (vitrina.activeSelf != want) vitrina.SetActive(want); var v = vitrina.GetComponent<SkiVitrina>(); if (v) { v.colorIndex = colorPref; v.turboPreview = screen == Screen_.Shop && shopFx == 1; } }
+            MenuCamera.Mode = screen == Screen_.Piloto ? 3 : screen == Screen_.Shop ? (shopFx == 1 ? 2 : 1) : 0;
+        }
+
+        void CoinsPill(float W)
+        {
+            if (coinShown < 0) coinShown = Profile.Coins; coinShown = Mathf.MoveTowards(coinShown, Profile.Coins, Mathf.Max(8f, Mathf.Abs(Profile.Coins - coinShown) * 3f) * Time.unscaledDeltaTime);
+            UiKit.Pill(new Rect(W - 250, 20, 226, 50), Gold("●") + "  " + Cn(Mathf.RoundToInt(coinShown)), 26, UiKit.White, TextAnchor.MiddleCenter);
+        }
+
+        void DrawMenus(float W, float H)
+        {
+            ShowroomUpdate(); UiKit.LeftShade(new Rect(0, 0, Mathf.Max(W * .62f, 700), H)); CoinsPill(W);
+            switch (screen)
+            {
+                case Screen_.Menu: MainMenu(W, H); break;
+                case Screen_.Solo: SoloMenu(W, H); break;
+                case Screen_.Lan: LanMenu(W, H); break;
+                case Screen_.Shop: ShopMenu(W, H); break;
+                case Screen_.Settings: SettingsMenu(W, H); break;
+                case Screen_.Piloto: PilotMenu(W, H); break;
+                case Screen_.Controls: ControlsMenu(W, H); break;
+            }
+            if (screen == Screen_.Menu || screen == Screen_.Solo) TimePicker(W, H);
+            UpdateBanner(W, H);
+        }
+
+        void TimePicker(float W, float H)
+        {
+            float w = Mathf.Min(560, W - 80), x = W - w - 30;
+            UiKit.Label(new Rect(x, H - 118, w, 24), "HORA DEL DÍA", 16, UiKit.Mute, TextAnchor.MiddleLeft);
+            int sel = UiKit.Seg(new Rect(x, H - 92, w, 54), Settings.TodNames, Settings.Tod, 19); if (sel != Settings.Tod) Settings.Tod = sel;
+        }
+
+        // ---------------------------------------------------------------- principal
+        void MainMenu(float W, float H)
+        {
+            float x = 56, w = 430;
+            UiKit.Label(new Rect(x, 34, 700, 96), "JET SKI", 88, UiKit.Cyan, TextAnchor.MiddleLeft, true, true);
+            UiKit.Label(new Rect(x, 112, 700, 96), "RIVALS", 88, UiKit.Orange, TextAnchor.MiddleLeft, true, true);
+            UiKit.Label(new Rect(x + 4, 206, 560, 28), "Carreras en el Caribe  ·  Ganá monedas y mejorá tu moto", 19, UiKit.Mute, TextAnchor.MiddleLeft, false);
+            float y = 250, h = 56, g = 9;
+            if (UiKit.Button(new Rect(x, y, w, h), "CARRERA", K.Orange, true, 30, "Contra bots · tu premio va a la tienda")) screen = Screen_.Solo; y += h + g;
+            if (UiKit.Button(new Rect(x, y, w, h), "MULTIJUGADOR LAN", K.Primary, true, 28, "Windows ↔ Android en la misma Wi-Fi")) { screen = Screen_.Lan; OpenLan(); } y += h + g;
+            if (UiKit.Button(new Rect(x, y, w, h), "CONTRARRELOJ", K.Dark, true, 26, "Vos solo contra el reloj")) StartPractice(0); y += h + g;
+            if (UiKit.Button(new Rect(x, y, w, h), "TIENDA Y GARAJE", K.Dark, true, 26, "Mejorá motor, turbo y estilo")) { screen = Screen_.Shop; shopFx = 0; } y += h + g;
+            if (UiKit.Button(new Rect(x, y, w, h), "MI PILOTO", K.Dark, true, 26, "Elegí un personaje y editá su look")) screen = Screen_.Piloto; y += h + g + 3;
+            float hw = (w - g) / 2;
+            if (UiKit.Button(new Rect(x, y, hw, 46), "AJUSTES", K.Ghost, true, 22)) screen = Screen_.Settings;
+            if (UiKit.Button(new Rect(x + hw + g, y, hw, 46), "SALIR", K.Ghost, true, 22)) Application.Quit();
+            UiKit.Label(new Rect(W - 230, H - 30, 200, 22), "v" + Updater.LocalVersion, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
+            UiKit.Label(new Rect(x + 4, H - 44, 620, 26), $"Piloto: {alias}   ·   Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 16, UiKit.Mute, TextAnchor.MiddleLeft, false);
+        }
+
+        // ---------------------------------------------------------------- carrera en solitario
+        void SoloMenu(float W, float H)
+        {
+            float x = 40, y = 40, w = 560, pad = 30; UiKit.Panel(new Rect(x, y, w, H - 80));
+            float ix = x + pad, iw = w - pad * 2, cy = y + 20;
+            UiKit.Label(new Rect(ix, cy, iw, 54), "CARRERA", 44, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 50;
+            UiKit.Label(new Rect(ix, cy, iw, 24), "Circuito Caribe · 839 m · 13 puertas · sin Wi-Fi ni permisos", 16, UiKit.Mute, TextAnchor.MiddleLeft, false); cy += 32;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "VUELTAS", 15, UiKit.Mute); cy += 22; int li = System.Array.IndexOf(lapVals, pLaps); li = UiKit.Seg(new Rect(ix, cy, iw, 46), lapLabels, li < 0 ? 1 : li, 22); pLaps = lapVals[li]; cy += 54;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "RIVALES", 15, UiKit.Mute); cy += 22; pBots = 1 + UiKit.Seg(new Rect(ix, cy, iw, 46), new[] { "1 BOT", "2 BOTS", "3 BOTS" }, Mathf.Clamp(pBots, 1, 3) - 1, 21); cy += 54;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "MODO  ·  POWER-UPS: cajas con torpedos, barriles, escudos…", 15, UiKit.Mute); cy += 22; int md = UiKit.Seg(new Rect(ix, cy, iw, 46), new[] { "CARRERA", "POWER-UPS" }, pItems ? 1 : 0, 21); if ((md == 1) != pItems) { pItems = md == 1; PlayerPrefs.SetInt("items", pItems ? 1 : 0); } cy += 54;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "DIFICULTAD (los rivales también compran mejoras)", 15, UiKit.Mute); cy += 22;
+            var labs = new string[4]; for (int i = 0; i < 4; i++) labs[i] = BotProfile.Label((BotDifficulty)i); pDiff = (BotDifficulty)UiKit.Seg(new Rect(ix, cy, iw, 46), labs, (int)pDiff, 20); cy += 56;
+            float sc = pLaps <= 1 ? .6f : pLaps >= 5 ? 1.5f : 1f;
+            UiKit.Pill(new Rect(ix, cy, iw, 44), "Premio por ganar:  " + Gold("● " + Cn(Mathf.RoundToInt(350 * sc))) + (pLaps == 1 ? "   (carrera corta)" : pLaps == 5 ? "   (carrera larga ×1,5)" : ""), 19, UiKit.White, TextAnchor.MiddleCenter); cy += 54;
+            if (UiKit.Button(new Rect(ix, cy, iw, 66), "A LA PARRILLA", K.Orange, true, 32)) StartPractice(pBots); cy += 76;
+            float hw = (iw - 12) / 2;
+            if (UiKit.Button(new Rect(ix, cy, hw, 48), "CONTRARRELOJ", K.Dark, true, 20)) StartPractice(0);
+            if (UiKit.Button(new Rect(ix + hw + 12, cy, hw, 48), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Menu;
+        }
+
+        // ---------------------------------------------------------------- LAN
+        void LanMenu(float W, float H)
+        {
+            float x = 40, y = 40, w = 640, pad = 30; UiKit.Panel(new Rect(x, y, w, H - 80));
+            float ix = x + pad, iw = w - pad * 2, cy = y + 24;
+            UiKit.Label(new Rect(ix, cy, iw, 54), "MULTIJUGADOR LAN", 42, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 56;
+            if (!LocalNetworkPermission.Granted())
+            {
+                UiKit.Label(new Rect(ix, cy, iw, 110), "El permiso de red local permite encontrar salas en tu Wi-Fi. Sin él no se puede jugar en LAN, pero CARRERA y CONTRARRELOJ siguen disponibles.", 20, UiKit.White, TextAnchor.UpperLeft, false, false, true, true); cy += 120;
+                if (UiKit.Button(new Rect(ix, cy, iw, 60), "PERMITIR", K.Primary, true, 26)) LocalNetworkPermission.Request(_ => OpenLan()); cy += 72;
+                if (UiKit.Button(new Rect(ix, cy, iw, 52), "ABRIR AJUSTES", K.Dark, true, 22)) LocalNetworkPermission.OpenSettings(); cy += 64;
+            }
+            else
+            {
+                if (UiKit.Button(new Rect(ix, cy, iw, 70), "CREAR SALA", K.Orange, true, 30, $"«{roomName}» · IP {LocalIp} · puerto {Port()}")) StartHost(); cy += 80;
+                if (ips.Count > 1 && UiKit.Button(new Rect(ix, cy, 240, 34), "Cambiar interfaz de red", K.Ghost, true, 16)) ipIndex++;
+                cy += 42;
+                UiKit.Label(new Rect(ix, cy, 300, 26), "SALAS EN TU WI-FI", 16, UiKit.Mute); if (UiKit.Button(new Rect(ix + iw - 150, cy - 4, 150, 34), "ACTUALIZAR", K.Ghost, true, 16)) { discovery?.Dispose(); OpenLan(); } cy += 34;
+                int shown = 0;
+                if (discovery != null) foreach (var r in discovery.GetRooms())
+                {
+                    if (shown >= 3) break; shown++; bool open = r.state == "lobby" && r.humans + r.bots < r.slots; string st = r.state == "lobby" ? (open ? "Disponible" : "Llena") : "En partida";
+                    var cr = new Rect(ix, cy, iw, 66); UiKit.Card(cr, false, open);
+                    UiKit.Label(new Rect(cr.x + 18, cr.y + 6, iw - 200, 30), r.room, 22, open ? UiKit.White : UiKit.Mute); UiKit.Label(new Rect(cr.x + 18, cr.y + 34, iw - 200, 26), $"{r.mode} · {r.map} · {r.humans}/{r.slots} · {st}" + (r.pingMs >= 0 ? $" · ~{r.pingMs} ms" : ""), 15, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                    if (UiKit.Button(new Rect(cr.xMax - 150, cr.y + 11, 132, 44), "ENTRAR", K.Primary, open, 20)) { ip = r.hostIp; portText = r.port.ToString(); Join(); }
+                    cy += 72;
+                }
+                if (shown == 0) { UiKit.Label(new Rect(ix, cy, iw, 40), discovery == null ? "Buscando…" : "No hay salas todavía. Creá una o unite por IP.", 18, UiKit.Mute, TextAnchor.MiddleLeft, false); cy += 46; }
+                cy = Mathf.Max(cy, y + 420); UiKit.Label(new Rect(ix, cy, iw, 24), "UNIRME POR IP", 16, UiKit.Mute); cy += 26;
+                ip = UiKit.Field(new Rect(ix, cy, 270, 52), ip, 15, 22, TextAnchor.MiddleLeft, UiKit.FieldMode.Ip, "IP DEL ANFITRIÓN  (ej. 192.168.0.10)"); portText = UiKit.Field(new Rect(ix + 282, cy, 110, 52), portText, 5, 22, TextAnchor.MiddleCenter, UiKit.FieldMode.Number, "PUERTO  (normalmente 7777)");
+                if (UiKit.Button(new Rect(ix + 404, cy, iw - 404, 52), connecting ? "CANCELAR" : "UNIRME", connecting ? K.Dark : K.Primary, true, 22)) { if (connecting) { NM.Shutdown(); connecting = false; message = ""; } else Join(); }
+                cy += 66;
+            }
+            if (UiKit.Button(new Rect(ix, H - 40 - 62, 200, 48), "← VOLVER", K.Ghost, true, 20)) { Leave(); screen = Screen_.Menu; }
+        }
+
+        // ---------------------------------------------------------------- tienda y garaje
+        static string Kmh(float ms) => Mathf.RoundToInt(ms * 3.6f) + " km/h";
+        static string Sec(float s) => s.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("es-AR")) + " s";
+        static string StatText(int i, int lv)
+        {
+            switch (i)
+            {
+                case 0: return Kmh(JetSkiController.BaseMax * (1 + .04f * lv)) + " máx.";
+                case 1: return "Turbo dura " + Sec(1f / (JetSkiController.BaseDrain / (1 + .2f * lv)));
+                case 2: return "Recarga completa en " + Sec(1f / (JetSkiController.BaseRegen * (1 + .25f * lv)));
+                default: return "Giro " + Mathf.RoundToInt(JetSkiController.BaseTurn * (1 + .04f * lv)) + " °/s";
+            }
+        }
+
+        void ShopMenu(float W, float H)
+        {
+            float x = 40, y = 40, w = 620, pad = 28; UiKit.Panel(new Rect(x, y, w, H - 80));
+            float ix = x + pad, iw = w - pad * 2, cy = y + 22;
+            UiKit.Label(new Rect(ix, cy, iw, 46), "TIENDA Y GARAJE", 36, UiKit.Orange, TextAnchor.MiddleLeft, true, true); cy += 50;
+            shopTab = UiKit.Seg(new Rect(ix, cy, iw, 48), new[] { "MEJORAS", "ESTILO" }, shopTab, 21); cy += 58;
+            if (shopTab == 0)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    var cr = new Rect(ix, cy, iw, 98); UiKit.Card(cr, false); int lv = Profile.Level(i); int cost = Profile.UpgradeCost(i);
+                    UiKit.Label(new Rect(cr.x + 18, cr.y + 5, 300, 30), Profile.UpgName[i], 23, UiKit.White);
+                    UiKit.Label(new Rect(cr.x + 18, cr.y + 33, iw - 190, 20), Profile.UpgDesc[i], 13, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                    UiKit.Pips(new Rect(cr.x + 18, cr.y + 58, 170, 9), lv, Profile.MaxLv, UiKit.Cyan);
+                    UiKit.Label(new Rect(cr.x + 18, cr.y + 70, iw - 190, 22), StatText(i, lv) + (lv < Profile.MaxLv ? "  →  " + StatText(i, lv + 1) : "  ·  NIVEL MÁXIMO"), 15, lv < Profile.MaxLv ? UiKit.Good : UiKit.Gold, TextAnchor.MiddleLeft, true);
+                    var br = new Rect(cr.xMax - 164, cr.y + 19, 148, 60);
+                    if (cost < 0) UiKit.Button(br, "MÁXIMO", K.Ghost, false, 20);
+                    else if (UiKit.Button(br, Cn(cost) + " ●", Profile.Coins >= cost ? K.Orange : K.Dark, true, 24, "COMPRAR"))
+                    { if (Buy(Profile.BuyUpgrade(i), false)) message = $"¡{Profile.UpgName[i]} nivel {Profile.Level(i)}!"; else message = $"Te faltan {Cn(cost - Profile.Coins)} monedas. ¡Ganá carreras!"; }
+                    cy += 104;
+                }
+            }
+            else
+            {
+                UiKit.Label(new Rect(ix, cy, iw, 24), "COLOR DE LA MOTO (gratis)", 15, UiKit.Mute); cy += 26;
+                float sw = (iw - 3 * 10) / 4; for (int i = 0; i < 4; i++) { var r = new Rect(ix + i * (sw + 10), cy, sw, 54); UiKit.Swatch(r, SkiVisual.Team[i], colorPref == i, true); if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { colorPref = i; PlayerPrefs.SetInt("color", i); World.GameAudio.PlayPop(); } } cy += 68;
+                UiKit.Label(new Rect(ix, cy, iw, 24), "LLAMA DEL TURBO", 15, UiKit.Mute); cy += 26;
+                float fw = (iw - 4 * 10) / 5; for (int i = 0; i < 5; i++)
+                {
+                    var r = new Rect(ix + i * (fw + 10), cy, fw, 54); bool own = Profile.OwnsFlame(i); UiKit.Swatch(r, Profile.FlameCol[i], Profile.Flame == i, own);
+                    if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { if (Buy(Profile.BuyFlame(i), own)) message = own ? "Llama: " + Profile.FlameName[i] : "¡Compraste la llama " + Profile.FlameName[i] + "!"; else message = $"Te faltan {Cn(Profile.FlameCost[i] - Profile.Coins)} monedas."; }
+                    UiKit.Label(new Rect(r.x - 6, r.yMax + 2, r.width + 12, 22), own ? (Profile.Flame == i ? "EQUIPADA" : "TENÉS") : Cn(Profile.FlameCost[i]) + " ●", 13, own ? UiKit.Good : UiKit.Gold, TextAnchor.MiddleCenter);
+                }
+                cy += 96;
+                UiKit.Label(new Rect(ix, cy, iw, 24), "CHALECO DEL PILOTO", 15, UiKit.Mute); cy += 26;
+                for (int i = 0; i < 5; i++)
+                {
+                    var r = new Rect(ix + i * (fw + 10), cy, fw, 54); bool own = Profile.OwnsVest(i); UiKit.Swatch(r, Profile.VestCol[i], Profile.Vest == i, own);
+                    if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { if (Buy(Profile.BuyVest(i), own)) message = own ? "Chaleco: " + Profile.VestName[i] : "¡Compraste el chaleco " + Profile.VestName[i] + "!"; else message = $"Te faltan {Cn(Profile.VestCost[i] - Profile.Coins)} monedas."; }
+                    UiKit.Label(new Rect(r.x - 6, r.yMax + 2, r.width + 12, 22), own ? (Profile.Vest == i ? "EQUIPADO" : "TENÉS") : Cn(Profile.VestCost[i]) + " ●", 13, own ? UiKit.Good : UiKit.Gold, TextAnchor.MiddleCenter);
+                }
+                cy += 96;
+                if (UiKit.Button(new Rect(ix, cy, iw, 56), shopFx == 1 ? "■ DEJAR DE PROBAR EL TURBO" : "▶ PROBAR EL TURBO", shopFx == 1 ? K.Orange : K.Primary, true, 22)) shopFx = 1 - shopFx;
+            }
+            if (UiKit.Button(new Rect(ix, y + H - 80 - 62, 200, 46), "← VOLVER", K.Ghost, true, 20)) { screen = Screen_.Menu; shopFx = 0; }
+            UiKit.Label(new Rect(ix + 216, y + H - 80 - 62, iw - 216, 46), "Las mejoras valen en carrera y en LAN (si el anfitrión las permite).", 14, UiKit.Mute, TextAnchor.MiddleLeft, false, false, true, true);
+        }
+
+        // ---------------------------------------------------------------- ajustes
+        void SettingsMenu(float W, float H)
+        {
+            float x = 40, y = 82, ph = H - 122, pw = Mathf.Min(W - 80, 1100), pad = 30; UiKit.Panel(new Rect(x, y, pw, ph));
+            float ix = x + pad, iw = 480, cy = y + 14;
+            UiKit.Label(new Rect(ix, cy, iw, 54), "AJUSTES", 44, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 58;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "ALIAS", 15, UiKit.Mute); cy += 24; alias = UiKit.Field(new Rect(ix, cy, iw, 50), alias, 16, 26, TextAnchor.MiddleLeft, UiKit.FieldMode.Text, "TU ALIAS (nombre en las carreras)"); roomName = "Sala de " + alias; PlayerPrefs.SetString(hostPrefsKey, alias); cy += 62;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "CALIDAD GRÁFICA   ·   Baja es ideal para el celular", 15, UiKit.Mute); cy += 24; int q = UiKit.Seg(new Rect(ix, cy, iw, 50), Settings.QualityNames, Settings.Quality, 21); if (q != Settings.Quality) { Settings.Quality = q; Settings.ApplyQuality(); } cy += 58;
+            float hw2 = (iw - 14) / 2;
+            UiKit.Label(new Rect(ix, cy, hw2, 22), "PING EN PANTALLA", 15, UiKit.Mute); UiKit.Label(new Rect(ix + hw2 + 14, cy, hw2, 22), "SONIDO", 15, UiKit.Mute); cy += 24;
+            showPingHud = UiKit.Seg(new Rect(ix, cy, hw2, 50), new[] { "NO", "SÍ" }, showPingHud ? 1 : 0, 21) == 1; Settings.ShowPing = showPingHud;
+            bool snd = UiKit.Seg(new Rect(ix + hw2 + 14, cy, hw2, 50), new[] { "NO", "SÍ" }, GameAudio.Enabled ? 1 : 0, 21) == 1; if (snd != GameAudio.Enabled) GameAudio.Enabled = snd; cy += 58;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "MÚSICA", 15, UiKit.Mute); cy += 24; int ml = UiKit.Seg(new Rect(ix, cy, iw, 50), new[] { "NO", "BAJA", "MEDIA", "ALTA" }, GameMusic.Level, 20); if (ml != GameMusic.Level) GameMusic.Level = ml; cy += 58;
+            UiKit.Label(new Rect(ix, cy, iw, 22), "PROGRESO", 15, UiKit.Mute); cy += 24;
+            if (confirmReset && Time.unscaledTime > confirmUntil) confirmReset = false;
+            if (UiKit.Button(new Rect(ix, cy, iw, 54), confirmReset ? "TOCÁ DE NUEVO PARA BORRAR TODO" : "REINICIAR MONEDAS Y MEJORAS", confirmReset ? K.Orange : K.Dark, true, 19))
+            { if (confirmReset) { Profile.ResetAll(); confirmReset = false; message = "Progreso reiniciado."; } else { confirmReset = true; confirmUntil = Time.unscaledTime + 4f; } }
+            if (UiKit.Button(new Rect(ix, y + ph - 66, 200, 48), "← VOLVER", K.Ghost, true, 20)) { PlayerPrefs.Save(); screen = Screen_.Menu; }
+
+            // ---- columna derecha: controles del celular y actualizaciones ----
+            float rx = ix + iw + 40, rw = pw - pad * 2 - iw - 40, ry = y + 18;
+            UiKit.Label(new Rect(rx, ry, rw, 22), "CONTROLES DEL CELULAR", 15, UiKit.Mute); ry += 26;
+            var card = new Rect(rx, ry, rw, 104); UiKit.Card(card, false);
+            UiKit.Label(new Rect(card.x + 16, card.y + 6, rw - 32, 30), LocalInput.SchemeNames[LocalInput.Scheme], 24, UiKit.Cyan);
+            UiKit.Label(new Rect(card.x + 16, card.y + 38, rw - 32, 62), LocalInput.SchemeInfo[LocalInput.Scheme], 14, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true); ry += 112;
+            if (UiKit.Button(new Rect(rx, ry, rw, 54), "ELEGIR Y PROBAR CONTROLES", K.Primary, true, 21)) screen = Screen_.Controls; ry += 80;
+
+            UiKit.Label(new Rect(rx, ry, rw, 22), "ACTUALIZACIONES  ·  github.com/" + Updater.Owner + "/" + Updater.Repo, 15, UiKit.Mute); ry += 26;
+            var uc = new Rect(rx, ry, rw, 150); UiKit.Card(uc, Updater.State == Updater.St.Available);
+            UiKit.Label(new Rect(uc.x + 16, uc.y + 6, rw - 32, 28), "Versión instalada: " + Updater.LocalVersion + (Updater.LatestVersion != "" ? "   ·   en GitHub: " + Updater.LatestVersion : ""), 17, UiKit.White, TextAnchor.MiddleLeft, true, false, false);
+            UiKit.Label(new Rect(uc.x + 16, uc.y + 38, rw - 32, 80), Updater.Status == "" ? "Todavía no se buscaron actualizaciones." : Updater.Status, 15, Updater.State == Updater.St.Error ? UiKit.Bad : Updater.State == Updater.St.Available ? UiKit.Gold : UiKit.Mute, TextAnchor.UpperLeft, false, false, false, true);
+            if (Updater.State == Updater.St.Downloading || Updater.State == Updater.St.Working || Updater.State == Updater.St.Checking) UiKit.Bar(new Rect(uc.x + 16, uc.yMax - 30, rw - 32, 16), Updater.Progress, UiKit.Cyan);
+            ry += 158; float bw = (rw - 12) / 2; bool free = !Updater.IsBusy;
+            if (UiKit.Button(new Rect(rx, ry, bw, 48), "BUSCAR", K.Dark, free, 19)) Updater.CheckNow(false);
+            if (UiKit.Button(new Rect(rx + bw + 12, ry, bw, 48), "VERIFICAR ARCHIVOS", K.Dark, free, 15)) Updater.CheckNow(true); ry += 58;
+            if (Updater.CanApply && UiKit.Button(new Rect(rx, ry, rw, 58), Application.platform == RuntimePlatform.Android ? "DESCARGAR LA ACTUALIZACIÓN" : "ACTUALIZAR AHORA", K.Orange, free, 24)) Updater.Apply();
+        }
+
+        // ---------------------------------------------------------------- banner de actualización (todas las pantallas del menú)
+        void UpdateBanner(float W, float H)
+        {
+            if (screen == Screen_.Settings || screen == Screen_.Controls) return;   // ahí ya está el bloque ACTUALIZACIONES
+            var st = Updater.State; var r = new Rect(W - 450, 80, 420, 64);
+            if (st == Updater.St.Available) { if (UiKit.Button(r, "¡VERSIÓN NUEVA " + Updater.LatestVersion + "!", K.Orange, !Updater.IsBusy, 22, "PULSÁ ACÁ PARA ACTUALIZAR")) Updater.Apply(); }
+            else if (st == Updater.St.Downloading || st == Updater.St.Working) { UiKit.Panel(r, true); UiKit.Label(new Rect(r.x + 14, r.y + 6, r.width - 28, 28), Updater.Status, 14, UiKit.White, TextAnchor.MiddleLeft, false, false, false); UiKit.Bar(new Rect(r.x + 14, r.y + 40, r.width - 28, 16), Updater.Progress, UiKit.Cyan); }
+            else if (st == Updater.St.Done) { UiKit.Panel(r, true); UiKit.Label(new Rect(r.x + 14, r.y + 4, r.width - 28, r.height - 8), Updater.Status, 13, UiKit.Gold, TextAnchor.MiddleLeft, false, false, false, true); }
+        }
+
+        // ---------------------------------------------------------------- controles táctiles
+        static readonly string[] SchemeShort = { "Joystick a la izquierda · acelera sola", "Flechas IZQ/DER · botón GAS", "Volante: inclinás el celular", "Joystick: arriba acelera, abajo frena", "Tocar mitad izquierda o derecha" };
+        void ControlsMenu(float W, float H)
+        {
+            float x = 40, y = 82, ph = H - 122, pw = Mathf.Min(W - 80, 1120), pad = 30; UiKit.Panel(new Rect(x, y, pw, ph));
+            float lx = x + pad, lw = 410, cy = y + 12; int cur = LocalInput.Scheme;
+            UiKit.Label(new Rect(lx, cy, lw, 50), "CONTROLES", 42, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 50;
+            UiKit.Label(new Rect(lx, cy, lw, 22), "ELEGÍ UN SISTEMA Y PROBALO", 15, UiKit.Mute); cy += 24;
+            for (int i = 0; i < LocalInput.SchemeNames.Length; i++)
+            {
+                var cr = new Rect(lx, cy, lw, 60); UiKit.Card(cr, i == cur);
+                UiKit.Label(new Rect(cr.x + 16, cr.y + 2, lw - 32, 30), LocalInput.SchemeNames[i], 22, i == cur ? UiKit.Cyan : UiKit.White); UiKit.Label(new Rect(cr.x + 16, cr.y + 31, lw - 32, 26), SchemeShort[i], 14, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                if (GUI.Button(cr, GUIContent.none, GUIStyle.none)) { LocalInput.Scheme = i; World.GameAudio.PlayPop(); if (i == 2) LocalInput.CalibrateTilt(); }
+                cy += 66;
+            }
+            float by = y + ph - 58;
+            if (UiKit.Button(new Rect(lx, by - 64, lw, 54), "PROBAR EN CONTRARRELOJ", K.Orange, true, 21)) { pItems = false; StartPractice(0); }
+            if (UiKit.Button(new Rect(lx, by, 200, 46), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Settings;
+
+            // vista previa de la pantalla del celular
+            float rx = lx + lw + 36, rw = pw - pad * 2 - lw - 36, ry = y + 16; float k = rw / 1280f; var pv = new Rect(rx, ry, rw, 720f * k); UiKit.Card(pv, false);
+            UiKit.Label(new Rect(pv.x, pv.y + 6, pv.width, 22), "ASÍ SE VE EN TU PANTALLA", 13, UiKit.Mute, TextAnchor.MiddleCenter, false);
+            Color Tint(LocalInput.Btn b) => b == LocalInput.Btn.Turbo ? UiKit.Orange : b == LocalInput.Btn.Brake ? UiKit.Bad : b == LocalInput.Btn.Item ? UiKit.Gold : b == LocalInput.Btn.Gas ? UiKit.Good : UiKit.Cyan;
+            if (cur == 0 || cur == 3) { var z = new Rect(pv.x + 8, pv.y + pv.height * .25f, pv.width * .42f, pv.height * .5f); UiKit.Card(z, false, false); UiKit.Label(z, cur == 0 ? "ARRASTRÁ\n(izq. / der.)" : "ARRASTRÁ\narriba = gas · abajo = freno", 14, UiKit.Mute, TextAnchor.MiddleCenter, false, false, false); }
+            if (cur == 4) { var zl = new Rect(pv.x + 8, pv.y + pv.height * .2f, pv.width * .5f - 12, pv.height * .45f); var zr = new Rect(pv.x + pv.width * .5f + 4, zl.y, zl.width, zl.height); UiKit.Card(zl, false, false); UiKit.Card(zr, false, false); UiKit.Label(zl, "GIRA A LA\nIZQUIERDA", 14, UiKit.Mute, TextAnchor.MiddleCenter, false, false, false); UiKit.Label(zr, "GIRA A LA\nDERECHA", 14, UiKit.Mute, TextAnchor.MiddleCenter, false, false, false); }
+            if (cur == 2) UiKit.Label(new Rect(pv.x + 8, pv.y + pv.height * .3f, pv.width * .5f, 80), "INCLINÁ EL CELULAR\ncomo un volante", 15, UiKit.Mute, TextAnchor.MiddleCenter, false, false, false);
+            foreach (LocalInput.Btn b in System.Enum.GetValues(typeof(LocalInput.Btn)))
+            {
+                if (!LocalInput.Has(b, cur)) continue; var l = LocalInput.Layout(b, cur, 1f, 1280f); var rr = new Rect(pv.x + l.x * k, pv.y + l.y * k, l.width * k, l.height * k);
+                UiKit.PadVisual(rr, b == LocalInput.Btn.Item ? "OBJETO" : LocalInput.Label(b), false, Tint(b));
+            }
+            ry = pv.yMax + 10;
+            UiKit.Label(new Rect(rx, ry, rw, 60), LocalInput.SchemeInfo[cur], 15, UiKit.White, TextAnchor.UpperLeft, false, false, false, true); ry += 62;
+            if (cur == 2)
+            {
+                float hw = (rw - 14) / 2;
+                UiKit.Label(new Rect(rx, ry, hw, 20), "SENSIBILIDAD", 14, UiKit.Mute); UiKit.Label(new Rect(rx + hw + 14, ry, hw, 20), "INVERTIR GIRO", 14, UiKit.Mute); ry += 22;
+                LocalInput.TiltSensIndex = UiKit.Seg(new Rect(rx, ry, hw, 44), new[] { "BAJA", "MEDIA", "ALTA" }, LocalInput.TiltSensIndex, 17);
+                LocalInput.TiltInvert = UiKit.Seg(new Rect(rx + hw + 14, ry, hw, 44), new[] { "NO", "SÍ" }, LocalInput.TiltInvert ? 1 : 0, 18) == 1; ry += 52;
+                if (UiKit.Button(new Rect(rx, ry, hw, 44), "CALIBRAR AHORA", K.Dark, true, 17)) LocalInput.CalibrateTilt();
+                if (LocalInput.HasTilt) { UiKit.Bar(new Rect(rx + hw + 14, ry + 10, hw, 24), .5f + LocalInput.TiltSteer() * .5f, UiKit.Cyan); } else UiKit.Label(new Rect(rx + hw + 14, ry, hw, 44), "Sin sensor (en el celular sí)", 14, UiKit.Gold, TextAnchor.MiddleLeft, false, false, false, true);
+            }
+            else UiKit.Label(new Rect(rx, ry, rw, 44), "Durante la carrera podés cambiar de sistema con el botón CONTROL (arriba a la derecha).", 14, UiKit.Mute, TextAnchor.UpperLeft, false, false, false, true);
+        }
+
+        // ---------------------------------------------------------------- sala previa a la carrera
+        void DrawLobby(float W, float H, List<PlayerSki> skis, PlayerSki me, bool host, RoomState rs)
+        {
+            float pw = Mathf.Min(1120, W - 40), ph = H - 40; var pr = new Rect(20, 20, pw, ph); UiKit.Panel(pr);
+            float colW = (pw - 90) / 2, lx = pr.x + 30, rx = lx + colW + 30, cy = pr.y + 22;
+            UiKit.Label(new Rect(lx, cy, pw - 60, 44), host ? $"{roomName}" : "Sala de " + (skis.Count > 0 ? skis[0].Alias.Value.ToString() : ""), 34, UiKit.Cyan, TextAnchor.MiddleLeft, true, true);
+            if (host) UiKit.Label(new Rect(rx, cy + 6, colW, 32), $"IP {LocalIp}  ·  puerto {Port()}", 20, UiKit.Mute, TextAnchor.MiddleRight, false);
+            cy += 54; float top = cy;
+            // ---- columna izquierda: pilotos ----
+            UiKit.Label(new Rect(lx, cy, colW, 24), "PILOTOS", 15, UiKit.Mute); cy += 26;
+            foreach (var s in skis)
+            {
+                var rr = new Rect(lx, cy, colW, 50); UiKit.Card(rr, s == me);
+                var old = GUI.color; GUI.color = SkiVisual.Team[Mathf.Clamp(s.ColorIndex.Value, 0, 3)]; if (Event.current.type == EventType.Repaint) GUI.DrawTexture(new Rect(rr.x + 14, rr.y + 15, 20, 20), Texture2D.whiteTexture); GUI.color = old;
+                string nm = (!s.IsBot && s.OwnerClientId == NetworkManager.ServerClientId ? "♛ " : "") + s.Alias.Value; string tag = s.Platform.Value == 0 ? "PC" : s.Platform.Value == 1 ? "CELULAR" : "BOT " + BotProfile.Label((BotDifficulty)s.Difficulty.Value).ToUpper();
+                UiKit.Label(new Rect(rr.x + 46, rr.y, colW - 250, 50), nm, 22, UiKit.White); UiKit.Label(new Rect(rr.x + colW - 280, rr.y, 120, 50), tag, 14, UiKit.Mute, TextAnchor.MiddleLeft);
+                string ping; Color pc = UiKit.Mute; if (s.IsBot) ping = "IA"; else if (s.OwnerClientId == NetworkManager.ServerClientId) ping = "local"; else if (s.PingMs.Value < 0) ping = "midiendo…"; else { ping = s.PingMs.Value + " ms"; pc = PingTracker.ColorFor(PingTracker.BandFor(s.PingMs.Value)); }
+                UiKit.Label(new Rect(rr.x + colW - 164, rr.y, 80, 50), ping, 17, pc, TextAnchor.MiddleRight); if (s.Ready.Value) UiKit.Label(new Rect(rr.xMax - 72, rr.y, 64, 50), "LISTO", 15, UiKit.Good, TextAnchor.MiddleRight);
+                cy += 56;
+            }
+            cy += 8;
+            if (me != null)
+            {
+                UiKit.Label(new Rect(lx, cy, colW, 22), "TU COLOR", 15, UiKit.Mute); cy += 24; float sw = (colW - 30) / 4;
+                for (int i = 0; i < 4; i++) { var r = new Rect(lx + i * (sw + 10), cy, sw, 46); UiKit.Swatch(r, SkiVisual.Team[i], colorPref == i, true); if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { colorPref = i; PlayerPrefs.SetInt("color", i); me.SetColorServerRpc(i); } }
+                cy += 52;
+            }
+            // ---- columna derecha: reglas ----
+            float ry = top; UiKit.Label(new Rect(rx, ry, colW, 24), "CARRERA · Circuito Caribe", 15, UiKit.Mute); ry += 26;
+            if (host && me != null)
+            {
+                UiKit.Label(new Rect(rx, ry, 140, 46), "Vueltas", 19, UiKit.White); int lp = rs.Laps.Value; int li = System.Array.IndexOf(lapVals, lp); int nli = UiKit.Seg(new Rect(rx + 140, ry, colW - 140, 46), lapLabels, li < 0 ? 1 : li, 21);
+                if (nli != li) { rs.Laps.Value = lapVals[nli]; pLaps = lapVals[nli]; HostChanged("Vueltas: " + lapVals[nli]); } ry += 54;
+                UiKit.Label(new Rect(rx, ry, 140, 46), "Hora", 19, UiKit.White); int ti = UiKit.Seg(new Rect(rx + 140, ry, colW - 140, 46), Settings.TodNames, rs.TimeOfDay.Value, 15);
+                if (ti != rs.TimeOfDay.Value) { rs.TimeOfDay.Value = ti; Settings.Tod = ti; HostChanged("Hora del día: " + Settings.TodNames[ti]); } ry += 54;
+                UiKit.Label(new Rect(rx, ry, 190, 46), "Mejoras tienda", 19, UiKit.White); int ui = UiKit.Seg(new Rect(rx + 190, ry, colW - 190, 46), new[] { "NO", "SÍ" }, rs.UpgradesOn.Value ? 1 : 0, 20);
+                if ((ui == 1) != rs.UpgradesOn.Value) { rs.UpgradesOn.Value = ui == 1; HostChanged(ui == 1 ? "Mejoras de la tienda: activadas" : "Mejoras de la tienda: desactivadas (todos iguales)"); } ry += 54;
+                UiKit.Label(new Rect(rx, ry, 120, 46), "Modo", 19, UiKit.White); int mo = UiKit.Seg(new Rect(rx + 120, ry, colW - 120, 46), new[] { "CARRERA", "POWER-UPS" }, rs.ItemsOn.Value ? 1 : 0, 18);
+                if ((mo == 1) != rs.ItemsOn.Value) { rs.ItemsOn.Value = mo == 1; pItems = mo == 1; HostChanged(mo == 1 ? "Modo POWER-UPS: cajas con objetos" : "Modo carrera clásica"); } ry += 54;
+                UiKit.Label(new Rect(rx, ry, 120, 46), "Bots", 19, UiKit.White); int bm = UiKit.Seg(new Rect(rx + 120, ry, colW - 120, 46), new[] { "SIN BOTS", "MANUAL", "COMPLETAR" }, (int)bots.Mode, 15);
+                if (bm != (int)bots.Mode) { bots.Mode = (BotMode)bm; if (bots.Mode != BotMode.Manual) bots.Rebalance(); HostChanged(bots.Mode == BotMode.Sin ? "Bots desactivados" : bots.Mode == BotMode.Manual ? "Bots en modo manual" : "La sala se completa con bots"); } ry += 54;
+                if (bots.Mode != BotMode.Sin)
+                {
+                    float hw = (colW - 10) / 2;
+                    if (UiKit.Button(new Rect(rx, ry, hw, 42), "+ AGREGAR BOT", K.Dark, true, 17) && bots.AddBot(bots.DefaultDifficulty)) HostChanged("El anfitrión agregó un bot");
+                    if (UiKit.Button(new Rect(rx + hw + 10, ry, hw, 42), "– QUITAR BOT", K.Dark, true, 17) && bots.RemoveBot()) HostChanged("El anfitrión quitó un bot"); ry += 48;
+                    foreach (var bt in bots.Bots()) { if (UiKit.Button(new Rect(rx, ry, colW, 36), $"{bt.Alias.Value}: {BotProfile.Label((BotDifficulty)bt.Difficulty.Value)}  (tocar para cambiar)", K.Ghost, true, 15)) { var nd = (BotDifficulty)(((int)bt.Difficulty.Value + 1) % 4); bots.SetDifficulty(bt, nd); HostChanged($"{bt.Alias.Value} ahora es {BotProfile.Label(nd)}"); } ry += 40; }
+                }
+            }
+            else if (rs != null)
+            {
+                UiKit.Pill(new Rect(rx, ry, colW, 44), $"{rs.Laps.Value} vueltas  ·  {Settings.TodNames[Mathf.Clamp(rs.TimeOfDay.Value, 0, 3)]}  ·  mejoras {(rs.UpgradesOn.Value ? "SÍ" : "NO")}  ·  {(rs.ItemsOn.Value ? "POWER-UPS" : "carrera")}", 18, UiKit.White, TextAnchor.MiddleCenter);
+            }
+            // ---- botones de abajo ----
+            float by = pr.yMax - 28 - 66;
+            if (me != null)
+            {
+                if (host)
+                {
+                    string wait = ""; foreach (var s in skis) if (!s.IsBot && s.OwnerClientId != NetworkManager.ServerClientId && !s.Ready.Value) wait = "Esperando a " + s.Alias.Value; bool can = skis.Count >= 2 && wait == "";
+                    if (UiKit.Button(new Rect(rx, by, colW, 66), "INICIAR CARRERA", K.Orange, can, 30)) rs.ServerStart();
+                    string info = skis.Count < 2 ? "Estás solo: agregá un bot o esperá a un amigo." : wait; if (info != "") UiKit.Label(new Rect(rx, by - 30, colW, 26), info, 17, UiKit.Gold, TextAnchor.MiddleCenter);
+                }
+                else if (UiKit.Button(new Rect(rx, by, colW, 66), me.Ready.Value ? "CANCELAR LISTO" : "¡LISTO!", me.Ready.Value ? K.Dark : K.Orange, true, 30)) me.SetReadyServerRpc(!me.Ready.Value);
+            }
+            if (UiKit.Button(new Rect(lx, by + 8, 250, 50), "SALIR DE LA SALA", K.Ghost, true, 19)) Leave();
+        }
+    }
+}

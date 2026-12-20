@@ -1,0 +1,385 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using JetSkiRivals.Bots;
+using JetSkiRivals.Inputs;
+using JetSkiRivals.Meta;
+using JetSkiRivals.Race;
+using JetSkiRivals.UI;
+using K = JetSkiRivals.UI.UiKit.Kind;
+
+namespace JetSkiRivals.Net
+{
+    /// <summary>Menú LAN provisional (IMGUI, en español): crear sala, buscar, unirme por IP, sala, Listo, iniciar, ping.</summary>
+    public partial class LanLobby : MonoBehaviour
+    {
+        enum Screen_ { Menu, Solo, Lan, Room, Shop, Settings, Piloto, Controls }
+        Screen_ screen = Screen_.Menu;
+        string alias, ip = "192.168.0.10", portText = NetProtocol.DefaultGamePort.ToString(), roomName, message = "", hostPrefsKey = "alias";
+        int colorPref; LanDiscovery discovery; float nextProbe; bool connecting; float connectDeadline;
+        List<IPAddress> ips = new List<IPAddress>(); int ipIndex; bool showScoreboard, showPingHud = true, permAsked;
+        readonly Dictionary<ulong, string> pending = new Dictionary<ulong, string>();
+        BotManager bots; UnityTransport utp; Unity.Netcode.Transports.SinglePlayer.SinglePlayerTransport spt; bool practice; int pBots = 3; BotDifficulty pDiff = BotDifficulty.Normal;
+        PingService pingSvc; GUIStyle big, norm, title; float scale = 1;
+        public static string LastTestLog = "";
+
+        NetworkManager NM => NetworkManager.Singleton;
+        bool InSession => NM != null && (NM.IsListening);
+        int PlatformId => Application.isMobilePlatform ? 1 : 0;
+
+        void Awake()
+        {
+            alias = PlayerPrefs.GetString(hostPrefsKey, Application.isMobilePlatform ? "Celu" : "Piloto"); pItems = PlayerPrefs.GetInt("items", 0) == 1;
+            Meta.Updater.Create(gameObject);
+            colorPref = PlayerPrefs.GetInt("color", 0); roomName = "Sala de " + alias;
+            pingSvc = GetComponent<PingService>(); RefreshIps();
+            bots = GetComponent<BotManager>() ?? gameObject.AddComponent<BotManager>();
+            utp = GetComponent<UnityTransport>(); spt = gameObject.AddComponent<Unity.Netcode.Transports.SinglePlayer.SinglePlayerTransport>();
+        }
+
+        void Start()
+        {
+            World.GameAudio.Init();
+            NM.NetworkConfig.ConnectionApproval = true; NM.ConnectionApprovalCallback = Approve;
+            NM.OnClientConnectedCallback += OnConnected; NM.OnClientDisconnectCallback += OnDisconnected;
+            // Automatización de pruebas: -autohost | -autojoin <ip> | -simdelay <ms> | -autoquit <s> | -alias <x>
+            var a = Environment.GetCommandLineArgs();
+            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] == "-screen" && i + 1 < a.Length) { if (System.Enum.TryParse(a[i + 1], true, out Screen_ sc)) screen = sc; if (screen == Screen_.Lan) OpenLan(); }   // solo pruebas: abrir una pantalla
+                if (a[i] == "-tab" && i + 1 < a.Length) { shopTab = int.Parse(a[i + 1]); pilotTab = shopTab; } if (a[i] == "-fx" && i + 1 < a.Length) shopFx = int.Parse(a[i + 1]);
+                if (a[i] == "-givecoins" && i + 1 < a.Length) Profile.Give(int.Parse(a[i + 1]));
+                if (a[i] == "-selftouch") LocalInput.SelfTest();
+                if (a[i] == "-autohost") StartHost();
+                if (a[i] == "-autojoin" && i + 1 < a.Length) { ip = a[i + 1]; Join(); }
+                if (a[i] == "-simdelay" && i + 1 < a.Length) PingService.SimMs = int.Parse(a[i + 1]);
+                if (a[i] == "-simwindow" && i + 2 < a.Length) { PingService.SimStart = float.Parse(a[i + 1]); PingService.SimEnd = float.Parse(a[i + 2]); }
+                if (a[i] == "-practice" && i + 1 < a.Length) { pBots = int.Parse(a[i + 1]); StartPractice(pBots); }
+                if (a[i] == "-autobots" && i + 1 < a.Length) { bots.Mode = a[i + 1] == "fill" ? BotMode.Completar : BotMode.Manual; _autoFill = a[i + 1] == "fill"; if (!_autoFill) _autoBots = int.Parse(a[i + 1]); }
+                if (a[i] == "-shotview" && i + 1 < a.Length) ShotView = a[i + 1];
+                if (a[i] == "-autorematch") _autoRematch = true;
+                if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9);
+                if (a[i] == "-shot" && i + 2 < a.Length) StartCoroutine(Shot(a[i + 1], float.Parse(a[i + 2])));
+                if (a[i] == "-autoready") AutoReady = true; if (a[i] == "-autostart") AutoStart = true; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true;
+                if (a[i] == "-autoquit" && i + 1 < a.Length) Invoke(nameof(Quit), float.Parse(a[i + 1]));
+            }
+        }
+        static bool AutoReady, AutoStart; static string ShotView = ""; int pLaps = 3; bool pItems; int lastPhaseSeen = -1; bool _autoRematch, _autoFill, _waitGuest; int _autoBots; bool _autoBotsDone;
+        void Quit() { Application.Quit(); }
+        void DoRematch() { Log("REVANCHA (motos antes: " + FindObjectsByType<PlayerSki>().Length + ")"); RoomState.Instance.ServerRematch(); Invoke(nameof(LogAfterRematch), 1f); }
+        void LogAfterRematch() { Log("REVANCHA hecha (motos: " + FindObjectsByType<PlayerSki>().Length + ")"); }
+        System.Collections.IEnumerator Shot(string path, float after)
+        {
+            Log("SHOT espera " + after + " vista=" + ShotView); yield return new WaitForSeconds(after); yield return new WaitForEndOfFrame();
+            var cam = Camera.main; Log("SHOT cam=" + (cam != null));
+            if (ShotView != "" && cam != null)   // solo pruebas: vista fija alrededor de mi moto
+            {
+                PlayerSki mine = null; foreach (var p in FindObjectsByType<PlayerSki>()) if (p.IsOwner && !p.IsBot) mine = p;
+                if (mine != null)
+                {
+                    var fc = cam.GetComponent<JetSkiRivals.Gameplay.FollowCamera>(); if (fc) fc.enabled = false; var t = mine.transform; Vector3 c = t.position + Vector3.up * 1.0f;
+                    if (ShotView == "grid") { Race.TrackData.Build(); var g0 = Race.TrackData.GatePos[0]; var f0 = Race.TrackData.GateFwd[0]; var r0 = Race.TrackData.GateRight[0]; cam.transform.position = g0 + f0 * 3f + r0 * 17f + Vector3.up * 3.4f; cam.transform.LookAt(g0 - f0 * 13f + Vector3.up * .8f); yield return null; yield return new WaitForEndOfFrame(); goto capture; }
+                    if (ShotView == "row") { cam.transform.position = new Vector3(1.5f, 2.4f, -11f); cam.transform.LookAt(new Vector3(0f, 1f, -2f)); yield return null; yield return new WaitForEndOfFrame(); goto capture; }
+                    Vector3 pos = ShotView == "side" ? c + t.right * 4.2f + Vector3.up * .6f : ShotView == "front" ? c + t.forward * 4f + t.right * 1.6f + Vector3.up * .8f : c - t.forward * 3.2f + Vector3.up * 1.2f;
+                    cam.transform.position = pos; cam.transform.LookAt(c); yield return null; yield return new WaitForEndOfFrame();
+                }
+            }
+            if (cam != null)   // render directo de la cámara (no depende de la ventana)
+            {
+                var rt = new RenderTexture(1280, 720, 24); var prev = cam.targetTexture; cam.targetTexture = rt; cam.Render(); cam.targetTexture = prev;
+                RenderTexture.active = rt; var t = new Texture2D(1280, 720, TextureFormat.RGB24, false); t.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); t.Apply(); RenderTexture.active = null;
+                System.IO.File.WriteAllBytes(path.Replace(".png", "_camara.png"), t.EncodeToPNG());
+            }
+            capture: ;
+            var st = ScreenCapture.CaptureScreenshotAsTexture(); System.IO.File.WriteAllBytes(path, st.EncodeToPNG()); Log("CAPTURA " + path);
+        }
+
+        void RefreshIps()
+        {
+            ips.Clear();
+            foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var u in n.GetIPProperties().UnicastAddresses)
+                    if (u.Address.AddressFamily == AddressFamily.InterNetwork) ips.Add(u.Address);
+            }
+            ips.Sort((x, y) => Priv(y).CompareTo(Priv(x))); ipIndex = 0;
+        }
+        static int Priv(IPAddress a) { var b = a.GetAddressBytes(); return (b[0] == 192 && b[1] == 168) ? 3 : b[0] == 10 ? 2 : (b[0] == 172 && b[1] >= 16 && b[1] < 32) ? 1 : 0; }
+        string LocalIp => ips.Count > 0 ? ips[ipIndex % ips.Count].ToString() : "(sin red)";
+
+        // ---------- conexión ----------
+        void Configure(string address, ushort port, string listen)
+        {
+            var u = utp;
+            utp.SetConnectionData(address, port, listen);
+        }
+
+        ushort Port() => ushort.TryParse(portText, out var p) && p > 0 ? p : NetProtocol.DefaultGamePort;
+
+        public void StartHost() => StartHostInternal(false);
+
+        /// <summary>Práctica / modo libre: transporte local sin sockets, sin permisos de red ni descubrimiento.</summary>
+        public void StartPractice(int nBots)
+        {
+            if (NM.IsListening) return;
+            practice = true; NM.NetworkConfig.NetworkTransport = spt; pending[NetworkManager.ServerClientId] = Payload();
+            if (!NM.StartHost()) { message = "No se pudo iniciar la práctica."; practice = false; NM.NetworkConfig.NetworkTransport = utp; return; }
+            bots.Mode = BotMode.Manual; bots.DefaultDifficulty = pDiff;
+            for (int i = 0; i < nBots; i++) bots.AddBot(pDiff, true);
+            practiceBots = nBots; screen = Screen_.Room; Invoke(nameof(PracticeGo), 1.2f); Log($"PRACTICA {nBots} bots sin red, power-ups {(pItems && nBots > 0 ? "SÍ" : "NO")}");
+        }
+        int practiceBots;
+        void PracticeGo() { if (NM.IsListening && RoomState.Instance) { RoomState.Instance.Laps.Value = pLaps; RoomState.Instance.TimeOfDay.Value = World.Settings.Tod; RoomState.Instance.ItemsOn.Value = pItems && practiceBots > 0; RoomState.Instance.ServerStart(); } }
+
+        void StartHostInternal(bool _)
+        {
+            if (NM.IsListening) return;
+            if (!LocalNetworkPermission.Granted()) { message = "Falta permiso de red local."; return; }
+            practice = false; NM.NetworkConfig.NetworkTransport = utp; bots.Mode = BotMode.Sin;
+            Configure(LocalIp == "(sin red)" ? "127.0.0.1" : LocalIp, Port(), "0.0.0.0");   // escucha en todas; los invitados usan la IP real
+            PlayerPrefs.SetString(hostPrefsKey, alias);
+            pending[NetworkManager.ServerClientId] = Payload();
+            if (!NM.StartHost()) { message = "No se pudo crear la sala: el puerto " + Port() + " está ocupado. Cambiá el puerto."; return; }
+            discovery?.Dispose(); discovery = new LanDiscovery();
+            if (!discovery.Start(NetProtocol.DefaultDiscoveryPort, HostInfo)) message = "Sala creada, pero la búsqueda automática no está disponible. Compartí la IP manualmente.";
+            screen = Screen_.Room; Log("HOST listo en " + LocalIp + ":" + Port());
+        }
+
+        public void Join()
+        {
+            if (NM.IsListening || connecting) return;
+            practice = false; NM.NetworkConfig.NetworkTransport = utp;
+            if (!LocalNetworkPermission.Granted()) { message = "Falta permiso de red local."; return; }
+            if (!IPAddress.TryParse(ip.Trim(), out _)) { message = "IP incorrecta. Usá el formato 192.168.0.10"; return; }
+            Configure(ip.Trim(), Port(), null);
+            NM.NetworkConfig.ConnectionData = Encoding.UTF8.GetBytes(Payload());
+            connecting = true; connectDeadline = Time.realtimeSinceStartup + 8f; message = "Conectando a " + ip + "…";
+            if (!NM.StartClient()) { connecting = false; message = "No se pudo iniciar la conexión."; }
+        }
+
+        string Payload() => $"{NetProtocol.Version}|{alias}|{PlatformId}|{colorPref}|{Meta.Profile.Pack()}|{Meta.Profile.Look}";
+
+        RoomInfo HostInfo() => new RoomInfo
+        {
+            game = NetProtocol.GameId, proto = NetProtocol.Version, room = roomName, mode = "Carrera", map = "Circuito Caribe", state = RoomState.Instance && RoomState.Instance.Phase.Value != 0 ? "playing" : "lobby",
+            port = Port(), humans = PlayerSki.Registry.Humans(), bots = PlayerSki.Registry.Bots(), slots = NetProtocol.MaxSlots
+        };
+
+        void Approve(NetworkManager.ConnectionApprovalRequest req, NetworkManager.ConnectionApprovalResponse res)
+        {
+            if (req.ClientNetworkId == NetworkManager.ServerClientId) { res.Approved = true; res.CreatePlayerObject = true; res.Position = SlotPos(0); res.Rotation = Quaternion.identity; return; }
+            var p = Encoding.UTF8.GetString(req.Payload).Split('|');
+            if (p.Length < 4 || !int.TryParse(p[0], out int v) || v != NetProtocol.Version) { Deny(res, "Versión incompatible: actualizá el juego en ambos dispositivos."); return; }
+            if (RoomState.Instance && RoomState.Instance.Phase.Value != 0) { Deny(res, "La partida ya empezó."); return; }
+            if (PlayerSki.Registry.Humans() >= NetProtocol.MaxSlots) { Deny(res, "Sala llena."); return; }   // con bots, la persona reemplaza a un bot
+            pending[req.ClientNetworkId] = Encoding.UTF8.GetString(req.Payload);
+            res.Approved = true; res.CreatePlayerObject = true; res.Position = SlotPos(0); res.Rotation = Quaternion.identity;
+        }
+        static void Deny(NetworkManager.ConnectionApprovalResponse r, string why) { r.Approved = false; r.Reason = why; }
+        static Vector3 SlotPos(int i) => new Vector3(-6f + i * 4f, 0.4f, -2f);
+
+        void OnConnected(ulong id)
+        {
+            if (NM.IsServer)
+            {
+                if (id == NetworkManager.ServerClientId && RoomState.Instance) { RoomState.Instance.TimeOfDay.Value = World.Settings.Tod; RoomState.Instance.ItemsOn.Value = pItems; }
+                var po = NM.ConnectedClients[id].PlayerObject; var ps = po ? po.GetComponent<PlayerSki>() : null;
+                if (ps != null && pending.TryGetValue(id, out var pl))
+                {
+                    var p = pl.Split('|'); ps.Alias.Value = p[1]; int.TryParse(p[2], out int plat); ps.Platform.Value = plat;
+                    if (id != NetworkManager.ServerClientId) bots.Rebalance();   // la persona reemplaza a un bot ANTES de elegir color (libera su plaza y color)
+                    int want = int.Parse(p[3]); var used = new HashSet<int>(); foreach (var o in PlayerSki.Registry.All) if (o != ps) used.Add(o.ColorIndex.Value);
+                    for (int tries = 0; tries < 4 && used.Contains(want); tries++) want = (want + 1) % 4; ps.ColorIndex.Value = want;
+                    if (p.Length > 4 && int.TryParse(p[4], out int upk)) { Meta.Profile.Unpack(upk, out int ue, out int ut, out int ur, out int uh, out int uf, out int uv); ps.Upg.Value = Meta.Profile.Pack(ue, ut, ur, uh, uf, uv); }
+                    if (p.Length > 5 && int.TryParse(p[5], out int lk)) ps.Look.Value = Meta.PilotLook.Sanitize(lk);
+                }
+                if (id != NetworkManager.ServerClientId && ps != null)
+                {
+                    bool hadBots = bots.BotCount > 0;
+                    RoomState.Instance?.NoticeRpc(ps.Alias.Value + " entró al muelle" + (hadBots && PlayerSki.Registry.Bots() < 3 && bots.Mode != BotMode.Sin ? "" : ""));
+                }
+                Log($"CONECTADO {id} ({(ps ? ps.Alias.Value.ToString() : "?")})");
+            }
+            else { connecting = false; screen = Screen_.Room; message = ""; Log("CLIENTE unido, id " + id); }
+        }
+
+        void OnDisconnected(ulong id)
+        {
+            pingSvc?.OnLeft(id); pending.Remove(id);
+            if (NM.IsServer) { Log("DESCONECTADO " + id); Invoke(nameof(RebalanceLater), 0.6f); return; }
+            // cliente: perdió al anfitrión o fue rechazado
+            string reason = NM.DisconnectReason;
+            connecting = false; message = !string.IsNullOrEmpty(reason) ? reason : (screen == Screen_.Room ? "Se perdió la conexión con el anfitrión. Volviste al menú LAN." : "No se pudo conectar: verificá la IP y que ambos estén en la misma red Wi-Fi.");
+            Leave(false);
+        }
+
+        string lastCd = ""; static void GameAudio_Beep(string cd) { bool go = cd.ToUpper().Contains("YA") || cd.ToUpper().Contains("GO"); World.GameAudio.Play(go ? World.GameAudio.BeepHi : World.GameAudio.BeepLo, 1f); }
+        void RebalanceLater() { if (NM && NM.IsServer) bots.Rebalance(); }
+
+        public void Leave(bool keepMessage = true)
+        {
+            if (NM.IsListening || connecting) NM.Shutdown();
+            CancelInvoke(nameof(PracticeGo)); discovery?.Dispose(); discovery = null; connecting = false; pending.Clear(); pingSvc?.Tracker.Clear();
+            bool wasPractice = practice; practice = false; NM.NetworkConfig.NetworkTransport = utp;
+            screen = wasPractice ? Screen_.Menu : Screen_.Lan; if (keepMessage) message = "";
+        }
+
+        void Log(string s) { LastTestLog += s + "\n"; Debug.Log("[JSR] " + s); }
+
+        // ---------- ciclo ----------
+        void OnApplicationPause(bool paused)
+        {
+            LocalInput.Blocked |= paused;   // soltar controles
+            if (!paused) { LocalInput.Blocked = false; pingSvc?.Tracker.InvalidateAll(); if (NM && NM.IsClient && !NM.IsServer && !NM.IsConnectedClient) { message = "Se perdió la conexión con el anfitrión."; Leave(false); } }
+        }
+
+        float nextLog;
+        void Update()
+        {
+            { int ph = RoomState.Instance != null && InSession ? RoomState.Instance.Phase.Value : -1; if (ph != lastPhaseSeen) { if (ph == 1) LocalInput.CalibrateTilt(); lastPhaseSeen = ph; } }
+            if (connecting && Time.realtimeSinceStartup > connectDeadline) { message = "Tiempo agotado. Revisá la IP, el puerto y que el anfitrión tenga la sala abierta."; connecting = false; NM.Shutdown(); }
+            if (Keyboard.current != null) { if (Keyboard.current.tabKey.wasPressedThisFrame) showScoreboard = !showScoreboard; if (Keyboard.current.escapeKey.wasPressedThisFrame && screen == Screen_.Room) LocalInput.Blocked = !LocalInput.Blocked; }
+            if (screen == Screen_.Lan && discovery != null && Time.realtimeSinceStartup > nextProbe) { nextProbe = Time.realtimeSinceStartup + NetProtocol.DiscoveryIntervalSeconds; discovery.Probe_(); }
+            if (InSession && NM.IsServer && !practice && !_autoBotsDone && RoomState.Instance != null) { _autoBotsDone = true; if (_autoFill) bots.Rebalance(); else for (int i = 0; i < _autoBots; i++) bots.AddBot(BotDifficulty.Normal); }
+            if (_autoRematch && InSession && NM.IsServer && RoomState.Instance != null && RoomState.Instance.Phase.Value == 3) { _autoRematch = false; Invoke(nameof(DoRematch), 4f); }
+            if (InSession && (AutoReady || AutoStart))
+            {
+                foreach (var p in FindObjectsByType<PlayerSki>()) if (AutoReady && p.IsOwner && !p.IsBot && !NM.IsServer && !p.Ready.Value) p.SetReadyServerRpc(true);
+                if (AutoStart && NM.IsServer && RoomState.Instance && RoomState.Instance.Phase.Value == 0)
+                { var l = FindObjectsByType<PlayerSki>(); bool all = l.Length >= 2; int guests = 0; foreach (var p in l) if (!p.IsBot && p.OwnerClientId != 0) { guests++; if (!p.Ready.Value) all = false; } if (_waitGuest && guests == 0) all = false; if (all) { RoomState.Instance.Laps.Value = pLaps; RoomState.Instance.ServerStart(); } }
+            }
+            if (InSession && Time.realtimeSinceStartup > nextLog)
+            {
+                nextLog = Time.realtimeSinceStartup + 2f; var sb = new StringBuilder("TABLA");
+                foreach (var p in FindObjectsByType<PlayerSki>()) sb.Append($" | {p.Alias.Value} owner={p.OwnerClientId} ping={(p.IsBot ? "IA" : p.OwnerClientId == 0 ? "Local" : p.PingMs.Value < 0 ? "—" : p.PingMs.Value + "ms")} pos={p.transform.position:F1} alto={p.PingHigh.Value} listo={p.Ready.Value} puertas={p.RaceGates.Value} pos={p.RaceRank.Value} meta={(p.FinishTime.Value < 0 ? "-" : p.FinishTime.Value.ToString("F1"))} mejor={p.BestLap.Value:F1} slot={p.Slot.Value} dif={(p.IsBot ? p.Difficulty.Value : -1)}");
+                if (RoomState.Instance != null) sb.Append($" || fase={RoomState.Instance.Phase.Value} vueltas={RoomState.Instance.Laps.Value}");
+                Log(sb.ToString());
+            }
+        }
+
+        void OnDestroy() { discovery?.Dispose(); }
+
+        // ---------- GUI ----------
+        void Styles()
+        {
+            scale = Mathf.Max(1f, UnityEngine.Screen.height / 720f);
+            big = new GUIStyle(GUI.skin.button) { fontSize = 26 }; norm = new GUIStyle(GUI.skin.label) { fontSize = 22, normal = { textColor = Color.white } };
+            title = new GUIStyle(norm) { fontSize = 40, fontStyle = FontStyle.BoldAndItalic, normal = { textColor = new Color(.2f, 1f, 1f) } };
+        }
+
+        void OnGUI()
+        {
+            UI.UiKit.BeginFrame(); if (Event.current.type == EventType.Repaint) UpdateMusic();
+            World.GameAudio.SetAmbient(screen == Screen_.Room && InSession && RoomState.Instance != null && RoomState.Instance.Phase.Value >= 1 ? .1f : .3f);
+            Styles(); GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            float W = UnityEngine.Screen.width / scale, H = UnityEngine.Screen.height / scale;
+            bool modal = UI.UiKit.EditorOpen;   // teclado en pantalla abierto: lo de abajo solo se dibuja, no recibe toques
+            if (!modal || Event.current.type == EventType.Repaint)
+            {
+                if (LocalInput.IsTouchDevice) DrawTouch();
+                if (screen == Screen_.Room && InSession) DrawRoomHud(W, H); else DrawMenus(W, H);
+                if (!string.IsNullOrEmpty(message)) UI.UiKit.Pill(new Rect(W / 2 - Mathf.Min(W - 40, 900) / 2, H - 62, Mathf.Min(W - 40, 900), 46), message, 20, new Color(1f, .9f, .4f));
+            }
+            UI.UiKit.DrawEditor(W, H);
+        }
+
+        void UpdateMusic()
+        {
+            var rs = RoomState.Instance; bool racing = screen == Screen_.Room && InSession && rs != null && (rs.Phase.Value == 1 || rs.Phase.Value == 2);
+            World.GameMusic.Play(!racing ? World.GameMusic.Track.Menu : (rs.TimeOfDay.Value <= 1 ? World.GameMusic.Track.Dia : World.GameMusic.Track.Noche), racing ? .72f : 1f);
+        }
+        bool Buy(bool ok, bool wasOwned) { if (!ok) World.GameAudio.PlayDeny(); else if (wasOwned) World.GameAudio.PlayPop(); else World.GameAudio.PlayCoin(); return ok; }
+
+        void LapPicker(ref int laps)
+        {
+            GUILayout.BeginHorizontal(); GUILayout.Label("Vueltas", norm, GUILayout.Width(110));
+            foreach (int n in new[] { 1, 3, 5 }) if (GUILayout.Toggle(laps == n, n.ToString(), GUI.skin.button, GUILayout.Height(36), GUILayout.Width(60))) laps = n;
+            GUILayout.EndHorizontal();
+        }
+
+        void OpenLan()
+        {
+            LocalNetworkPermission.Request(ok =>
+            {
+                if (!ok) { message = "Permiso de red local denegado."; return; }
+                RefreshIps(); discovery?.Dispose(); discovery = new LanDiscovery();
+                if (!discovery.Start(NetProtocol.DefaultDiscoveryPort)) message = "La búsqueda automática no está disponible. Usá UNIRME POR IP.";
+            });
+        }
+
+        void HostChanged(string msg)
+        {
+            foreach (var p in PlayerSki.Registry.All) if (!p.IsBot) p.Ready.Value = false;   // un cambio de reglas reinicia los "Listo" (el ping nunca lo hace)
+            RoomState.Instance?.NoticeRpc(msg);
+        }
+
+        void DrawRoomHud(float W, float H)
+        {
+            var rs = RoomState.Instance; var skis = new List<PlayerSki>(FindObjectsByType<PlayerSki>()); skis.Sort((a, b) => a.Slot.Value.CompareTo(b.Slot.Value));
+            PlayerSki me = null; foreach (var s in skis) if (s.IsOwner && !s.IsBot) me = s;
+            bool host = NM.IsServer; int phase = rs ? rs.Phase.Value : 0;
+            if (Time.realtimeSinceStartup < RoomState.NoticeUntil) UI.UiKit.Pill(new Rect(W / 2 - 280, 96, 560, 44), RoomState.Notice, 20, new Color(1f, .9f, .4f));
+            if (phase == 0 && !practice) DrawLobby(W, H, skis, me, host, rs);
+            else
+            {
+                string cd = rs ? rs.Countdown() : ""; if (cd != lastCd) { lastCd = cd; if (cd != "") GameAudio_Beep(cd); } if (cd != "") GUI.Label(new Rect(W / 2 - 150, H / 2 - 120, 300, 120), cd, new GUIStyle(title) { fontSize = 100, alignment = TextAnchor.MiddleCenter });
+                if (phase == 3) { DrawPodium(W, H, host, me, skis); return; }
+                DrawRound(W, H, skis, me);
+                if (!practice && showPingHud && me != null && !host) { string t = me.PingMs.Value < 0 ? "Midiendo…" : me.PingMs.Value + " ms"; var c = me.PingMs.Value < 0 ? Color.gray : PingTracker.ColorFor(PingTracker.BandFor(me.PingMs.Value)); var st = new GUIStyle(norm); st.normal.textColor = c; GUI.Label(new Rect(W - 260, 10, 250, 36), "Ping " + t + (me.PingHigh.Value ? "  ¡Ping alto!" : ""), st); }
+                if (showScoreboard) { GUILayout.BeginArea(new Rect(W / 2 - 280, 120, 560, 300)); GUI.Box(new Rect(0, 0, 560, 300), GUIContent.none); DrawTable(skis); GUILayout.EndArea(); }
+                if (GUI.Button(new Rect(W - 100, 56, 86, 44), "Tabla")) showScoreboard = !showScoreboard;
+                if (LocalInput.IsTouchDevice && UI.UiKit.Button(new Rect(W - 310, 56, 200, 44), "CONTROL: " + LocalInput.SchemeNames[LocalInput.Scheme], K.Ghost, true, 15)) { LocalInput.Scheme = (LocalInput.Scheme + 1) % LocalInput.SchemeNames.Length; LocalInput.CalibrateTilt(); }
+                var exitR = LocalInput.IsTouchDevice ? new Rect(W - 206, 8, 192, 42) : new Rect(W - 190, H - 60, 180, 48);   // en el celular va arriba: abajo tapaba TURBO/GAS
+                if (practice) { if (GUI.Button(exitR, "SALIR AL MENÚ")) Leave(); }
+                else if (host && GUI.Button(exitR, "VOLVER AL MUELLE")) rs.ServerBackToPier();
+            }
+        }
+
+        void DrawTable(List<PlayerSki> skis)
+        {
+            GUILayout.BeginHorizontal(); GUILayout.Label("Piloto", norm, GUILayout.Width(250)); GUILayout.Label("Equipo", norm, GUILayout.Width(130)); if (!practice) GUILayout.Label("Ping", norm, GUILayout.Width(120)); GUILayout.EndHorizontal();
+            foreach (var s in skis)
+            {
+                string icon = s.Platform.Value == 0 ? "PC" : s.Platform.Value == 1 ? "Celular" : "BOT " + BotProfile.Label((BotDifficulty)s.Difficulty.Value);
+                string name = (!s.IsBot && s.OwnerClientId == NetworkManager.ServerClientId ? "♛ " : "") + s.Alias.Value + (s.Ready.Value ? " ✔ Listo" : "");
+                string ping; Color pc = Color.white;
+                if (s.IsBot) ping = "IA";
+                else if (s.OwnerClientId == NetworkManager.ServerClientId) ping = "Local";
+                else if (s.PingMs.Value < 0) ping = "Midiendo…";
+                else { ping = s.PingMs.Value + " ms"; pc = PingTracker.ColorFor(PingTracker.BandFor(s.PingMs.Value)); }
+                var st = new GUIStyle(norm); st.normal.textColor = pc;
+                GUILayout.BeginHorizontal(); GUILayout.Label(name, norm, GUILayout.Width(250)); GUILayout.Label(icon, norm, GUILayout.Width(130)); if (!practice) GUILayout.Label(ping, st, GUILayout.Width(120)); GUILayout.EndHorizontal();
+            }
+        }
+
+        void DrawTouch()
+        {
+            if (screen != Screen_.Room) return;
+            var rs = RoomState.Instance; bool racing = InSession && rs != null && rs.Phase.Value >= 1 && rs.Phase.Value <= 2; if (!racing && !practice) return;
+            int sch = LocalInput.Scheme; PlayerSki me = null; foreach (var p in PlayerSki.Registry.All) if (p != null && !p.IsBot && p.IsOwner) { me = p; break; }
+            bool items = rs != null && rs.ItemsOn.Value;
+            foreach (LocalInput.Btn b in System.Enum.GetValues(typeof(LocalInput.Btn)))
+            {
+                if (!LocalInput.Has(b, sch) || (b == LocalInput.Btn.Item && !items)) continue;
+                var r = LocalInput.Layout(b, sch); var rr = new Rect(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
+                Color tint = b == LocalInput.Btn.Turbo ? UiKit.Orange : b == LocalInput.Btn.Brake ? UiKit.Bad : b == LocalInput.Btn.Item ? UiKit.Gold : b == LocalInput.Btn.Gas ? UiKit.Good : UiKit.Cyan;
+                string lab = LocalInput.Label(b); if (b == LocalInput.Btn.Item && me != null) lab = me.Item.Value == 0 ? "OBJETO" : PowerUps.Name(me.Item.Value);
+                UiKit.PadVisual(rr, lab, LocalInput.Pressed(b), tint);
+            }
+            if ((sch == 0 || sch == 3) && LocalInput.StickActive)   // joystick flotante bajo el dedo
+            {
+                var o = LocalInput.StickVisualOrigin; var sp = LocalInput.StickVisualPos; Vector2 og = new Vector2(o.x, Screen.height - o.y) / scale, kp = new Vector2(sp.x, Screen.height - sp.y) / scale; Vector2 d = kp - og; if (d.magnitude > 70f) d = d.normalized * 70f;
+                UiKit.Disc(og, 78f, new Color(1, 1, 1, .16f)); UiKit.Disc(og + d, 34f, new Color(.2f, .9f, 1f, .75f));
+            }
+        }
+    }
+}

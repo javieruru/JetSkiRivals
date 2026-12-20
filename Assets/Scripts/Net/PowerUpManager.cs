@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using Unity.Netcode;
+using UnityEngine;
+using JetSkiRivals.Gameplay;
+using JetSkiRivals.Race;
+using JetSkiRivals.World;
+
+namespace JetSkiRivals.Net
+{
+    /// <summary>Un torpedo (kind 2) o un barril soltado (kind 3) en el agua. El servidor lo simula; todos lo dibujan desde la lista de red.</summary>
+    public struct Hazard : INetworkSerializable, IEquatable<Hazard>
+    {
+        public int id; public byte kind, owner; public Vector3 pos; public float yaw;
+        public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter { s.SerializeValue(ref id); s.SerializeValue(ref kind); s.SerializeValue(ref owner); s.SerializeValue(ref pos); s.SerializeValue(ref yaw); }
+        public bool Equals(Hazard o) => id == o.id && kind == o.kind && owner == o.owner && pos == o.pos && Mathf.Approximately(yaw, o.yaw);
+    }
+
+    /// <summary>Modo POWER-UPS. Servidor: reparte objetos al pasar por las cajas, ejecuta los 5 objetos (impulso, torpedo, barril, escudo, oleada) y los golpes.
+    /// Todos: dibujan cajas, torpedos, barriles y escudos, y reproducen sonidos y efectos. Las plantillas visuales las deja el constructor de escena.</summary>
+    public class PowerUpManager : NetworkBehaviour
+    {
+        public static PowerUpManager Instance;
+        public static float FlashUntil; public static Color FlashCol = Color.red;
+
+        public NetworkVariable<int> BoxMask = new NetworkVariable<int>();   // bit i = la caja i está sin reponer
+        public NetworkList<Hazard> Hazards;
+        public GameObject boxTemplate, torpedoTemplate, mineTemplate, shieldTemplate;
+        public Material glow, soft;
+
+        // ---------------- servidor ----------------
+        class Srv { public int id, kind, owner, target, idx; public float speed, life, age; public Vector3 pos; public float yaw; }
+        readonly List<Srv> srv = new List<Srv>(); double[] boxBack; readonly System.Random rng = new System.Random(); int nextId = 1; float pubT;
+
+        void Awake() { Instance = this; Hazards = new NetworkList<Hazard>(); PowerUps.Build(); }
+        public override void OnNetworkSpawn() { Instance = this; if (IsServer) boxBack = new double[PowerUps.Boxes.Length]; }
+
+        public void ServerReset()
+        {
+            if (!IsServer || !IsSpawned) return;
+            srv.Clear(); Hazards.Clear(); BoxMask.Value = 0; if (boxBack != null) Array.Clear(boxBack, 0, boxBack.Length);
+        }
+
+        static PlayerSki FindSlot(int slot) { foreach (var s in PlayerSki.Registry.All) if (s != null && s.Slot.Value == slot) return s; return null; }
+        int IndexOf(int id) { for (int i = 0; i < Hazards.Count; i++) if (Hazards[i].id == id) return i; return -1; }
+
+        void FixedUpdate()
+        {
+            if (!IsServer || !IsSpawned) return; var rs = RoomState.Instance; if (rs == null) return;
+            if (!(rs.ItemsOn.Value && rs.Phase.Value == 2 && rs.CanDrive)) { if (rs.Phase.Value != 2 && (srv.Count > 0 || Hazards.Count > 0 || BoxMask.Value != 0)) ServerReset(); return; }
+            double now = NetworkManager.ServerTime.Time; float dt = Time.fixedDeltaTime; var skis = PlayerSki.Registry.All; var boxes = PowerUps.Boxes;
+
+            // --- cajas: se reponen a los pocos segundos; quien pasa sin objeto se lleva uno ---
+            int mask = BoxMask.Value, nm = mask;
+            for (int i = 0; i < boxes.Length; i++) if ((nm & (1 << i)) != 0 && now >= boxBack[i]) nm &= ~(1 << i);
+            float r2 = PowerUps.BoxRadius * PowerUps.BoxRadius;
+            foreach (var s in skis)
+            {
+                if (s == null || s.finishedServer || s.Item.Value != 0) continue; var sp = s.transform.position;
+                for (int i = 0; i < boxes.Length; i++)
+                {
+                    if ((nm & (1 << i)) != 0) continue; var b = boxes[i]; float dx = b.x - sp.x, dz = b.z - sp.z; if (dx * dx + dz * dz > r2) continue;
+                    s.Item.Value = PowerUps.Roll(Mathf.Max(1, s.RaceRank.Value) - 1, skis.Count, rng); s.ItemAt.Value = now + PowerUps.RevealSecs;
+                    nm |= 1 << i; boxBack[i] = now + PowerUps.BoxRespawn; FxRpc(7, b, s.Slot.Value); Debug.Log($"[JSR] OBJETO {s.Alias.Value} recibe {PowerUps.Name(s.Item.Value)} (puesto {s.RaceRank.Value}/{skis.Count})"); break;
+                }
+            }
+            if (nm != mask) BoxMask.Value = nm;
+
+            // --- torpedos y barriles ---
+            pubT += dt; bool pub = pubT >= 1f / 15f; if (pub) pubT = 0f;
+            for (int k = srv.Count - 1; k >= 0; k--)
+            {
+                var h = srv[k]; h.life -= dt; h.age += dt; bool dead = h.life <= 0f; PlayerSki owner = FindSlot(h.owner);
+                if (h.kind == PowerUps.Torpedo)
+                {
+                    var tgt = h.target >= 0 ? FindSlot(h.target) : null; if (tgt != null && tgt.finishedServer) tgt = null;
+                    Vector3 want; if (tgt != null) want = tgt.transform.position - h.pos; else { h.idx = TrackData.Nearest(h.pos, h.idx, 40); want = TrackData.Pts[TrackData.Ahead(h.idx, 18f)] - h.pos; }
+                    want.y = 0; var fw = Quaternion.Euler(0, h.yaw, 0) * Vector3.forward; float ang = Vector3.SignedAngle(fw, want, Vector3.up); h.yaw += Mathf.Clamp(ang, -PowerUps.TorpedoTurn * dt, PowerUps.TorpedoTurn * dt);
+                    fw = Quaternion.Euler(0, h.yaw, 0) * Vector3.forward; h.pos += fw * h.speed * dt; h.pos.y = WaveField.Height(h.pos.x, h.pos.z) + .7f;
+                    foreach (var s in skis)
+                    {
+                        if (s == null || s == owner || s.finishedServer || s.Ctl.Immune && !s.Shield.Value) continue;
+                        var d = s.transform.position - h.pos; d.y = 0; if (d.sqrMagnitude > PowerUps.TorpedoHit * PowerUps.TorpedoHit) continue;
+                        HitSki(s, h.pos, owner, "torpedo"); dead = true; break;
+                    }
+                }
+                else if (h.age >= PowerUps.MineArm || owner == null)
+                {
+                    foreach (var s in skis)
+                    {
+                        if (s == null || s.finishedServer || s.Ctl.Immune && !s.Shield.Value) continue;
+                        var d = s.transform.position - h.pos; d.y = 0; if (d.sqrMagnitude > PowerUps.MineHit * PowerUps.MineHit) continue;
+                        HitSki(s, h.pos, owner, "barril"); dead = true; break;
+                    }
+                }
+                int li = IndexOf(h.id);
+                if (dead) { srv.RemoveAt(k); if (li >= 0) Hazards.RemoveAt(li); }
+                else if (pub && h.kind == PowerUps.Torpedo && li >= 0) Hazards[li] = new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)h.owner, pos = h.pos, yaw = h.yaw };
+            }
+        }
+
+        void HitSki(PlayerSki victim, Vector3 at, PlayerSki by, string what)
+        {
+            if (victim.Shield.Value) { victim.Shield.Value = false; victim.shieldEnd = 0; FxRpc(6, at, victim.Slot.Value); Debug.Log($"[JSR] GOLPE {what} bloqueado por el escudo de {victim.Alias.Value}"); return; }
+            if (!victim.Ctl.Hit(PowerUps.StunSecs)) return;
+            FxRpc(5, at, victim.Slot.Value); Debug.Log($"[JSR] GOLPE {what} de {(by != null ? by.Alias.Value.ToString() : "?")} a {victim.Alias.Value}");
+        }
+
+        /// <summary>Usa el objeto de una moto (persona o bot). Solo servidor.</summary>
+        public void ServerUse(PlayerSki s)
+        {
+            if (!IsServer || !IsSpawned || s == null) return; var rs = RoomState.Instance; if (rs == null || !rs.ItemsOn.Value || rs.Phase.Value != 2 || !rs.CanDrive || s.finishedServer) return;
+            int it = s.Item.Value; double now = NetworkManager.ServerTime.Time; if (it == 0 || now < s.ItemAt.Value) return;
+            int slot = s.Slot.Value; var tr = s.transform;
+            switch (it)
+            {
+                case PowerUps.Boost: s.Ctl.PadBoost(PowerUps.BoostSecs); FxRpc(0, tr.position, slot); break;
+                case PowerUps.Torpedo:
+                {
+                    PlayerSki tgt = null; int mine = s.RaceRank.Value; foreach (var o in PlayerSki.Registry.All) if (o != null && o != s && !o.finishedServer && o.RaceRank.Value == mine - 1) tgt = o;
+                    var pos = tr.position + tr.forward * 3.2f; pos.y = WaveField.Height(pos.x, pos.z) + .7f;
+                    var h = new Srv { id = nextId++, kind = PowerUps.Torpedo, owner = slot, target = tgt != null ? tgt.Slot.Value : -1, speed = PowerUps.TorpedoSpeed, life = PowerUps.TorpedoLife, pos = pos, yaw = tr.eulerAngles.y, idx = TrackData.NearestGlobal(pos) };
+                    srv.Add(h); Hazards.Add(new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)slot, pos = pos, yaw = h.yaw }); FxRpc(1, pos, slot); break;
+                }
+                case PowerUps.Barrel:
+                {
+                    var pos = tr.position - tr.forward * 4.8f; pos.y = WaveField.Height(pos.x, pos.z) + .3f;
+                    var h = new Srv { id = nextId++, kind = PowerUps.Barrel, owner = slot, target = -1, life = PowerUps.MineLife, pos = pos, yaw = 0 };
+                    srv.Add(h); Hazards.Add(new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)slot, pos = pos, yaw = 0 }); FxRpc(2, pos, slot); break;
+                }
+                case PowerUps.Shield: s.Shield.Value = true; s.shieldEnd = now + PowerUps.ShieldSecs; FxRpc(3, tr.position, slot); break;
+                case PowerUps.Storm:
+                    FxRpc(4, tr.position, slot);
+                    foreach (var o in PlayerSki.Registry.All)
+                    {
+                        if (o == null || o == s || o.finishedServer || o.RaceRank.Value >= s.RaceRank.Value) continue;   // solo los que van delante
+                        if (o.Shield.Value) { o.Shield.Value = false; o.shieldEnd = 0; FxRpc(6, o.transform.position, o.Slot.Value); } else { o.Ctl.Slow(PowerUps.SlowSecs); FxRpc(8, o.transform.position, o.Slot.Value); }
+                    }
+                    break;
+            }
+            Debug.Log($"[JSR] OBJETO {s.Alias.Value} usa {PowerUps.Name(it)}"); s.Item.Value = 0;
+        }
+
+        // ---------------- clientes: efectos ----------------
+        static PlayerSki LocalSki() { foreach (var s in PlayerSki.Registry.All) if (s != null && !s.IsBot && s.IsOwner) return s; return null; }
+
+        static void SoundAt(AudioClip c, Vector3 p, bool mine, float vol)
+        {
+            if (!Application.isPlaying) return; if (mine) { GameAudio.Play(c, vol); return; }
+            var cam = Camera.main; float d = cam != null ? Vector3.Distance(cam.transform.position, p) : 30f; float v = vol * Mathf.Clamp01(1.2f - d / 70f); if (v > .02f) GameAudio.Play(c, v);
+        }
+
+        [Rpc(SendTo.ClientsAndHost)]
+        void FxRpc(int what, Vector3 pos, int slot)
+        {
+            var me = LocalSki(); bool mine = me != null && me.Slot.Value == slot;
+            switch (what)
+            {
+                case 0: SoundAt(GameAudio.Boost, pos, mine, .9f); if (mine) TrackFeaturesView.Banner("¡IMPULSO!", PowerUps.Col(1), 1.0f); break;
+                case 1: SoundAt(GameAudio.Launch, pos, mine, .9f); break;
+                case 2: SoundAt(GameAudio.Splash, pos, mine, .5f); break;
+                case 3: SoundAt(GameAudio.ShieldOn, pos, mine, .8f); if (mine) TrackFeaturesView.Banner("¡ESCUDO!", PowerUps.Col(4), 1.0f); break;
+                case 4: SoundAt(GameAudio.Storm, pos, true, .85f); break;
+                case 5: Burst(pos, new Color(1f, .55f, .15f), true); SoundAt(GameAudio.Boom, pos, mine, 1f); if (mine) { FlashUntil = Time.realtimeSinceStartup + .55f; FlashCol = new Color(1f, .25f, .1f); TrackFeaturesView.Banner("¡TE DIERON!", UI.UiKit.Bad, 1.5f); } break;
+                case 6: Burst(pos, new Color(.45f, .8f, 1f), false); SoundAt(GameAudio.ShieldHit, pos, mine, .9f); if (mine) TrackFeaturesView.Banner("¡TE SALVÓ EL ESCUDO!", PowerUps.Col(4), 1.4f); break;
+                case 7: Burst(pos, new Color(1f, .95f, .5f), false, .5f); if (mine) GameAudio.Play(GameAudio.Pickup, .9f); break;
+                case 8: if (mine) { FlashUntil = Time.realtimeSinceStartup + .6f; FlashCol = new Color(.6f, .35f, 1f); TrackFeaturesView.Banner("¡OLEADA! Vas más lento", PowerUps.Col(5), 1.6f); } break;
+            }
+        }
+
+        void Burst(Vector3 pos, Color c, bool fire, float scale = 1f)
+        {
+            if (glow == null || soft == null) return; var go = new GameObject("Explosion"); go.transform.position = pos + Vector3.up * .3f;
+            ParticleSystem Make(Material m, Color col, float life, float speed, float size, int n, float grav)
+            {
+                var g = new GameObject("p"); g.transform.SetParent(go.transform, false); var p = g.AddComponent<ParticleSystem>(); p.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = p.main; main.loop = false; main.playOnAwake = false; main.duration = .2f; main.startLifetime = new ParticleSystem.MinMaxCurve(life * .6f, life); main.startSpeed = new ParticleSystem.MinMaxCurve(speed * .4f, speed); main.startSize = new ParticleSystem.MinMaxCurve(size * .6f, size); main.startColor = col; main.gravityModifier = grav; main.maxParticles = 80; main.simulationSpace = ParticleSystemSimulationSpace.World;
+                var em = p.emission; em.rateOverTime = 0; em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)n) });
+                var sh = p.shape; sh.shapeType = ParticleSystemShapeType.Hemisphere; sh.radius = .4f;
+                var col2 = p.colorOverLifetime; col2.enabled = true; var gr = new Gradient(); gr.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) }, new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) }); col2.color = gr;
+                var szo = p.sizeOverLifetime; szo.enabled = true; szo.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, .5f), new Keyframe(1, 1.7f)));
+                var r = g.GetComponent<ParticleSystemRenderer>(); r.sharedMaterial = m; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false; p.Play(); return p;
+            }
+            if (fire) Make(glow, c, .7f, 11f * scale, 1.5f * scale, 36, 0f);
+            Make(glow, Color.Lerp(c, Color.white, .35f), .45f, 8f * scale, .9f * scale, 22, 0f);
+            Make(soft, new Color(.95f, 1f, 1f, .55f), 1.1f, 9f * scale, .9f * scale, 34, 1.4f);
+            Destroy(go, 3f);
+        }
+
+        // ---------------- clientes: dibujo ----------------
+        GameObject[] boxObjs; readonly Dictionary<int, GameObject> hazVis = new Dictionary<int, GameObject>(); readonly List<int> gone = new List<int>();
+        int lastItem; bool revealed; float nextTick;
+
+        void EnsureBoxes()
+        {
+            if (boxObjs != null || boxTemplate == null) return;
+            boxObjs = new GameObject[PowerUps.Boxes.Length];
+            for (int i = 0; i < boxObjs.Length; i++) { var g = Instantiate(boxTemplate, transform); g.name = "Caja_" + i; g.SetActive(false); boxObjs[i] = g; }
+        }
+
+        void Update()
+        {
+            var rs = RoomState.Instance; if (rs == null || !IsSpawned) return; bool on = rs.ItemsOn.Value; int phase = rs.Phase.Value; bool show = on && (phase == 1 || phase == 2); float t = Time.time, dt = Time.deltaTime;
+            EnsureBoxes();
+            if (boxObjs != null)
+            {
+                int mask = BoxMask.Value;
+                for (int i = 0; i < boxObjs.Length; i++)
+                {
+                    var go = boxObjs[i]; bool vis = show && (mask & (1 << i)) == 0; if (go.activeSelf != vis) go.SetActive(vis); if (!vis) continue;
+                    var b = PowerUps.Boxes[i]; go.transform.position = new Vector3(b.x, WaveField.Height(b.x, b.z) + 1.5f + Mathf.Sin(t * 2f + i) * .18f, b.z); go.transform.rotation = Quaternion.Euler(18f, t * 70f + i * 37f, 12f);
+                }
+            }
+            // torpedos y barriles
+            if (!show) { foreach (var kv in hazVis) if (kv.Value) Destroy(kv.Value); hazVis.Clear(); }
+            else
+            {
+                gone.Clear(); foreach (var kv in hazVis) gone.Add(kv.Key);
+                for (int i = 0; i < Hazards.Count; i++)
+                {
+                    var h = Hazards[i]; gone.Remove(h.id);
+                    if (!hazVis.TryGetValue(h.id, out var go) || go == null) { var tpl = h.kind == PowerUps.Torpedo ? torpedoTemplate : mineTemplate; if (tpl == null) continue; go = Instantiate(tpl, transform); go.SetActive(true); go.transform.position = h.pos; go.transform.rotation = Quaternion.Euler(0, h.yaw, 0); hazVis[h.id] = go; }
+                    if (h.kind == PowerUps.Torpedo) { go.transform.position = Vector3.Lerp(go.transform.position, h.pos, 1f - Mathf.Exp(-22f * dt)); go.transform.rotation = Quaternion.Slerp(go.transform.rotation, Quaternion.Euler(0, h.yaw, 0), 1f - Mathf.Exp(-22f * dt)); }
+                    else { go.transform.position = new Vector3(h.pos.x, WaveField.Height(h.pos.x, h.pos.z) + .45f + Mathf.Sin(t * 2.4f + h.id) * .07f, h.pos.z); go.transform.rotation = Quaternion.Euler(Mathf.Sin(t * 1.7f + h.id) * 7f, t * 25f, Mathf.Cos(t * 1.3f + h.id) * 7f); }
+                }
+                foreach (int id in gone) { if (hazVis[id]) Destroy(hazVis[id]); hazVis.Remove(id); }
+            }
+            // escudos (burbuja alrededor de la moto)
+            if (shieldTemplate != null)
+                foreach (var s in PlayerSki.Registry.All)
+                {
+                    if (s == null) continue; var sh = s.transform.Find("Escudo"); bool want = show && s.Shield.Value;
+                    if (want && sh == null) { var g = Instantiate(shieldTemplate, s.transform); g.name = "Escudo"; g.transform.localPosition = new Vector3(0, .5f, 0); g.transform.localRotation = Quaternion.identity; g.SetActive(true); sh = g.transform; }
+                    else if (!want && sh != null) Destroy(sh.gameObject);
+                    if (sh != null) { float k = 1f + Mathf.Sin(t * 5f) * .03f; bool fading = s.IsServer && NetworkManager.ServerTime.Time > s.shieldEnd - 1.5f; sh.localScale = Vector3.one * (5f * k) * (fading && Mathf.Repeat(t, .3f) < .15f ? .9f : 1f); }
+                }
+            // sonidos del objeto propio (ruleta y listo)
+            var me = LocalSki(); if (me != null && show)
+            {
+                int it = me.Item.Value; double now = NetworkManager.ServerTime.Time;
+                if (it != lastItem) { revealed = false; lastItem = it; }
+                if (it != 0 && now < me.ItemAt.Value) { if (t >= nextTick) { nextTick = t + .09f; GameAudio.Play(GameAudio.Tick, .35f, 1.2f + Mathf.Repeat(t * 3f, 1f) * .4f); } }
+                else if (it != 0 && !revealed) { revealed = true; GameAudio.Play(GameAudio.Chime, .55f, 1.3f); }
+            }
+            else { lastItem = 0; revealed = false; }
+        }
+    }
+}
