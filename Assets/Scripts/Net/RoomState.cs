@@ -19,7 +19,13 @@ namespace JetSkiRivals.Net
         public static string Notice = ""; public static float NoticeUntil;
         [Rpc(SendTo.ClientsAndHost)] public void NoticeRpc(string msg) { Notice = msg; UnityEngine.Debug.Log("[JSR] AVISO " + msg); NoticeUntil = Time.realtimeSinceStartup + 4f; }
         void Awake() { Instance = this; }
-        public override void OnNetworkSpawn() { Instance = this; }
+        public override void OnNetworkSpawn()
+        {
+            Instance = this;
+            // la sala es un objeto de la escena: sus variables sobreviven a una partida anterior (saliste en plena carrera o desde el podio). Se limpia al abrir la nueva sala
+            if (IsServer) { if (Phase.Value != 0) UnityEngine.Debug.Log($"[JSR] SALA con estado de la partida anterior (fase {Phase.Value}): se reinicia"); CancelInvoke(); Phase.Value = 0; GoTime.Value = 0; }
+            if (IsServer) Circuit.Value = Mathf.Clamp(World.CircuitSwitch.Preview, 0, JetSkiRivals.Race.TrackData.CircuitCount - 1);   // el circuito elegido en el menú ya es el de la sala (sin pasar por Caribe)
+        }
 
         public string Countdown()
         {

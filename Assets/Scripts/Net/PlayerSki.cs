@@ -49,6 +49,8 @@ namespace JetSkiRivals.Net
         public bool IsBot => Platform.Value == PlatformBot;
         public static bool AutoDrive, AutoPilot, AutoPerfect; public static float AutoRespawnAt = -1f;   // solo pruebas: -autoperfect (turbo justo en el «¡YA!»), -autorespawn <s>   // solo pruebas automáticas (-autodrive / -autopilot: el anfitrión se conduce con la IA)
         [HideInInspector] public bool skipArrival;
+        /// <summary>Práctica / carrera sola: las motos aparecen directo en su puesto de la parrilla (sin pasar por el muelle). Lo fija LanLobby.</summary>
+        public static bool GridSpawn;
 
         /// <summary>Servidor: cuándo cruzó la meta (reloj del servidor). Después la moto frena sola y la carrera termina enseguida si ya llegaron todas las personas.</summary>
         [HideInInspector] public double finishedAtServer;
@@ -77,6 +79,7 @@ namespace JetSkiRivals.Net
                 var phase = RoomState.Instance ? RoomState.Instance.Phase.Value : 0;
                 bool arrive = !skipArrival && phase == 0 && OwnerClientId != NetworkManager.ServerClientId || (!skipArrival && IsBot && phase == 0);
                 Vector3 pos = target; Quaternion rot = Quaternion.identity;
+                if (GridSpawn && phase == 0) { Race.TrackData.GridSlot(Mathf.Clamp(s, 0, NetProtocol.MaxSlots - 1), out pos, out rot); arrive = false; }
                 if (arrive) { pos = target + new Vector3(14f, 0, -38f); rot = Quaternion.LookRotation((target - pos).normalized); arriving = true; arriveDeadline = Time.time + 9f; }
                 transform.SetPositionAndRotation(pos, rot); rb.position = pos; rb.rotation = rot;
                 if (AutoPilot && !IsBot && OwnerClientId == NetworkManager.ServerClientId) { var ap = gameObject.AddComponent<BotBrain>(); ap.profile = BotProfile.For(BotDifficulty.Dificil); ap.seed = 4242; }

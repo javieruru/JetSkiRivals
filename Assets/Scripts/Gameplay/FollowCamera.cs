@@ -7,7 +7,7 @@ namespace JetSkiRivals.Gameplay
     public class FollowCamera : MonoBehaviour
     {
         public Transform target; public Vector3 offset = new Vector3(0, 2.2f, -6f);
-        float smoothY, heldYaw; bool init, wasBack; float fov = 60f; PlayerSki ps; Camera cam;
+        float smoothY, heldYaw; bool init, wasBack; Transform lastTarget; Vector3 lastTp; float fov = 60f; PlayerSki ps; Camera cam;
         static float Exp(float k) => 1f - Mathf.Exp(-k * Time.deltaTime);
         void Awake() { cam = GetComponent<Camera>(); if (cam) fov = cam.fieldOfView; }
         void LateUpdate()
@@ -24,6 +24,9 @@ namespace JetSkiRivals.Gameplay
             var anchor = new Vector3(tp.x, smoothY, tp.z);
             // MIRAR ATRÁS (Q / hombro del mando / botón ATRÁS): la cámara pasa delante de la moto y mira hacia atrás, para ver quién te sigue. Al cambiar de vista salta de golpe (no atraviesa la moto)
             bool back = (LocalInput.LookBack && ps != null && ps.IsOwner) || LocalInput.ForceLookBack; bool snap = back != wasBack; wasBack = back;
+            // moto nueva a seguir o teletransportada (parrilla, revancha, vuelta al muelle): la cámara salta con ella en vez de cruzar el mapa volando
+            if (target != lastTarget || (tp - lastTp).sqrMagnitude > 25f * 25f) { snap = true; smoothY = tp.y; anchor = new Vector3(tp.x, smoothY, tp.z); }
+            lastTarget = target; lastTp = tp;
             if (back) off = new Vector3(0, 2.7f, 4.6f + (turbo ? 1f : 0f));
             var want = anchor + trot * off; var lookAt = back ? anchor + trot * new Vector3(0, .6f, -14f) : anchor + Vector3.up * 1.2f;
             if (snap) { transform.position = want; transform.rotation = Quaternion.LookRotation(lookAt - want); }
