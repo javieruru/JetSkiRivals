@@ -148,9 +148,18 @@ namespace JetSkiRivals.Net
             int total = Results.Count; int rank = Mathf.Max(1, me.RaceRank.Value); bool dnf = me.FinishTime.Value < 0f; float mine = me.BestLap.Value; bool fastest = mine > 0;
             foreach (var r in Results) if (r.best > 0 && r.best < mine - 0.005f) fastest = false;
             int laps = RoomState.Instance ? RoomState.Instance.Laps.Value : 3;
-            var rw = Meta.Profile.AwardRace(rank, total, dnf, fastest, mine, laps, World.TrackFeaturesView.Collected);
+            int circ = RoomState.Instance ? RoomState.Instance.Circuit.Value : 0;
+            var rw = Meta.Profile.AwardRace(rank, total, dnf, fastest, mine, laps, World.TrackFeaturesView.Collected, circ);
+            if (Meta.Championship.Racing && IsServer && !dnfAll(Results))
+            {
+                var al = new string[total]; var pl = new int[total]; var dn = new bool[total]; int mi = 0; for (int i = 0; i < total; i++) { al[i] = Results[i].alias; pl[i] = Results[i].plat; dn[i] = Results[i].dnf; if (Results[i].plat != 2 && !Results[i].disc) mi = i; }
+                int round = Meta.Championship.Round; int pts = Meta.Championship.RecordRace(al, pl, dn, mi);
+                UnityEngine.Debug.Log($"[JSR] COPA carrera {round + 1}/{Meta.Championship.Rounds} ({TrackData.Names[circ]}): +{pts} puntos · tabla TÚ {Meta.Championship.Pts(0)} · Rayo {Meta.Championship.Pts(1)} · Coral {Meta.Championship.Pts(2)} · Tiburón {Meta.Championship.Pts(3)}{(Meta.Championship.Finished ? $" · COPA TERMINADA puesto {Meta.Championship.FinalPos} premio +{Meta.Championship.Prize}" : "")}");
+            }
             UnityEngine.Debug.Log($"[JSR] PREMIO {(IsServer ? "anfitrión" : "cliente")} pos={rank}/{total} +{rw.total} monedas (saldo {Meta.Profile.Coins})");
         }
+
+        static bool dnfAll(System.Collections.Generic.List<Row> r) { foreach (var x in r) if (!x.dnf) return false; return true; }
 
         /// <summary>Un participante sale (desconexión): queda en la tabla como «Desconectado».</summary>
         public void OnSkiGone(PlayerSki s)

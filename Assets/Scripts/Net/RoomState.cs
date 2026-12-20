@@ -12,6 +12,7 @@ namespace JetSkiRivals.Net
         public NetworkVariable<int> Laps = new NetworkVariable<int>(3);
         public NetworkVariable<int> TimeOfDay = new NetworkVariable<int>(2);      // 0 mañana, 1 día, 2 atardecer, 3 noche (lo elige el anfitrión)
         public NetworkVariable<bool> UpgradesOn = new NetworkVariable<bool>(true);   // mejoras de la tienda activas en esta sala
+        public NetworkVariable<int> Circuit = new NetworkVariable<int>(0);        // 0 Caribe, 1 Manglar, 2 Laguna, 3 Arrecife (lo elige el anfitrión en el muelle)
         public NetworkVariable<bool> ItemsOn = new NetworkVariable<bool>(false);     // modo POWER-UPS: cajas de objetos, torpedos, barriles, escudos
         public bool CanDrive => Phase.Value == 2 || (Phase.Value == 1 && NetworkManager.ServerTime.Time >= GoTime.Value);
 
@@ -26,6 +27,13 @@ namespace JetSkiRivals.Net
             double left = GoTime.Value - NetworkManager.ServerTime.Time;
             if (left > 0) return Mathf.CeilToInt((float)left).ToString();
             return NetworkManager.ServerTime.Time - GoTime.Value < 1.0 ? "¡YA!" : "";
+        }
+
+        /// <summary>Cambia el circuito de la sala (solo el anfitrión, con las motos en el muelle o entre carreras). Se aplica de inmediato aquí; los clientes lo siguen por la variable.</summary>
+        public void ServerSetCircuit(int id)
+        {
+            if (!IsServer) return; id = Mathf.Clamp(id, 0, JetSkiRivals.Race.TrackData.CircuitCount - 1);
+            Circuit.Value = id; World.CircuitSwitch.ApplyNow(id);
         }
 
         public void ServerStart()

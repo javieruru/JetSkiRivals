@@ -24,7 +24,7 @@ namespace JetSkiRivals.Race
         public const float TorpedoSpeed = 40f, TorpedoTurn = 150f, TorpedoLife = 9f, TorpedoHit = 2.3f;
         public const float MineLife = 50f, MineArm = 1.0f, MineHit = 2.3f;
 
-        public static Vector3[] Boxes; static bool built;
+        public static Vector3[] Boxes; static bool built; public static void Reset() { built = false; }
         static readonly float[] RowArcs = { 40f, 300f, 470f, 600f, 730f };
         static readonly float[] RowLat = { -7.5f, -2.5f, 2.5f, 7.5f };   // 4 cajas por fila: la pista mide 32 m de ancho, así toda la fila se puede agarrar sin salirse de la línea
 
@@ -32,7 +32,8 @@ namespace JetSkiRivals.Race
         {
             if (built) return; built = true; TrackFeatures.Build();
             var l = new System.Collections.Generic.List<Vector3>();
-            foreach (float a in RowArcs) foreach (float lat in RowLat) l.Add(TrackFeatures.PointAt(a, lat));
+            float k = TrackData.Length / 839f;   // las filas de cajas se reparten con la misma proporción en todos los circuitos
+            foreach (float a in RowArcs) foreach (float lat in RowLat) l.Add(TrackFeatures.PointAt(a * k, lat));
             Boxes = l.ToArray();
         }
 

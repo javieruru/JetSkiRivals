@@ -48,15 +48,17 @@ namespace JetSkiRivals.Net
                 case Screen_.Logros: LogrosMenu(W, H); break;
                 case Screen_.Misiones: MisionesMenu(W, H); break;
                 case Screen_.Jugar: JugarMenu(W, H); break;
+                case Screen_.Copa: CopaMenu(W, H); break;
             }
             if (screen == Screen_.Menu || screen == Screen_.Solo || screen == Screen_.Jugar) TimePicker(W, H);
         }
 
         void TimePicker(float W, float H)
         {
-            float w = Mathf.Min(560, W - 80), x = W - w - 30;
-            UiKit.Label(new Rect(x, H - 118, w, 24), "HORA DEL DÍA", 16, UiKit.Mute, TextAnchor.MiddleLeft);
-            int sel = UiKit.Seg(new Rect(x, H - 92, w, 54), Settings.TodNames, Settings.Tod, 19); if (sel != Settings.Tod) Settings.Tod = sel;
+            float w = Mathf.Min(560, W - 80), x = W - w - 30, y0 = H - 118;
+            if (screen == Screen_.Solo) { float pw = Mathf.Min(W - 80, 1120); x = 40 + 30 + 500 + 34; w = 40 + pw - 30 - x; y0 = H - 144; }   // dentro del panel, bajo el selector de circuito
+            UiKit.Label(new Rect(x, y0, w, 24), "HORA DEL DÍA", 16, UiKit.Mute, TextAnchor.MiddleLeft);
+            int sel = UiKit.Seg(new Rect(x, y0 + 26, w, 54), Settings.TodNames, Settings.Tod, 19); if (sel != Settings.Tod) Settings.Tod = sel;
         }
 
         // ---------------------------------------------------------------- principal
@@ -109,19 +111,19 @@ namespace JetSkiRivals.Net
         /// <summary>Elegir cómo jugar: carrera contra bots, multijugador LAN o contrarreloj.</summary>
         void JugarMenu(float W, float H)
         {
-            bool pick = MenuNav(4); int hit = -1;
+            bool pick = MenuNav(5); int hit = -1;
             if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape && !Updater.ModalOn) { screen = Screen_.Menu; Event.current.Use(); return; }
             UiKit.Logo(34, 26);
-            string[] names = { "CARRERA", "MULTIJUGADOR LAN", "CONTRARRELOJ", "VOLVER" };
-            string[] subs = { "Contra bots · tu premio va a la tienda", "Windows ↔ Android en la misma Wi-Fi", "Vos solo contra el reloj", null };
-            float[] ys = { 236, 326, 416, 514 }, hs = { 78, 78, 78, 58 }, ws = { 450, 450, 450, 300 }, xs = { 20, 24, 28, 34 };
-            for (int i = 0; i < 4; i++)
+            string[] names = { "CARRERA", "CAMPEONATO", "MULTIJUGADOR LAN", "CONTRARRELOJ", "VOLVER" };
+            string[] subs = { "4 circuitos · contra bots", Championship.Started && !Championship.Finished ? $"Copa Caribe · carrera {Championship.Round + 1} de {Championship.Rounds}" : "Copa Caribe · 4 carreras con puntos", "Windows ↔ Android en la misma Wi-Fi", "Vos solo contra el reloj", null };
+            float[] ys = { 214, 292, 370, 448, 536 }, hs = { 74, 74, 74, 74, 56 }, ws = { 450, 450, 450, 450, 300 }, xs = { 20, 23, 26, 29, 34 };
+            for (int i = 0; i < 5; i++)
             {
                 var r = new Rect(xs[i], ys[i], ws[i], hs[i]); HoverSel(i, r);
-                if (UiKit.Slant(r, names[i], menuSel == i, UiKit.IcoNone, i == 3 ? 30 : i == 1 ? 32 : 36, subs[i])) { menuSel = i; hit = i; }
+                if (UiKit.Slant(r, names[i], menuSel == i, UiKit.IcoNone, i == 4 ? 30 : i == 2 ? 30 : 34, subs[i])) { menuSel = i; hit = i; }
             }
             if (pick) hit = menuSel;
-            switch (hit) { case 0: screen = Screen_.Solo; break; case 1: screen = Screen_.Lan; OpenLan(); break; case 2: StartPractice(0); break; case 3: screen = Screen_.Menu; break; }
+            switch (hit) { case 0: screen = Screen_.Solo; break; case 1: screen = Screen_.Copa; break; case 2: screen = Screen_.Lan; OpenLan(); break; case 3: StartPractice(0); break; case 4: screen = Screen_.Menu; break; }
             RightStack(W);
             UiKit.ScreenTitle(new Rect(W - 250 - 330, 20, 310, 50), "JUGAR");
             if (!Application.isMobilePlatform) { UiKit.KeyHint(46, H - 78, "ENTER", "SELECCIONAR"); UiKit.KeyHint(380, H - 78, "ESC", "VOLVER"); }
@@ -192,23 +194,23 @@ namespace JetSkiRivals.Net
             float ix = x + pad, iw = w - pad * 2, cy = y + 16;
             UiKit.Label(new Rect(ix, cy, iw, 46), "LOGROS", 38, UiKit.Gold, TextAnchor.MiddleLeft, true, true);
             UiKit.Label(new Rect(ix + 220, cy + 8, iw - 220, 30), $"Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Podios {Profile.Podiums}   ·   Saltos {Profile.Jumps}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 15, UiKit.Mute, TextAnchor.MiddleRight, false); cy += 58;
-            int n = Profile.LogroCount, rows = (n + 1) / 2; float cw = (iw - 14) / 2, ch = 72;
+            int n = Profile.LogroCount, rows = (n + 1) / 2; float cw = (iw - 14) / 2, ch = n > 12 ? 62 : 72;
             for (int i = 0; i < n; i++)
             {
                 var cr = new Rect(ix + (i % 2) * (cw + 14), cy + (i / 2) * (ch + 6), cw, ch); bool done = Profile.LogroDone(i), claimed = Profile.LogroClaimed(i); Profile.LogroProgress(i, out int cur, out int goal);
                 UiKit.Card(cr, done && !claimed);
-                UiKit.Label(new Rect(cr.x + 14, cr.y + 4, cw - 170, 26), Profile.LogroName[i], 19, claimed ? UiKit.Good : done ? UiKit.Gold : UiKit.White);
-                UiKit.Label(new Rect(cr.x + 14, cr.y + 30, cw - 170, 20), Profile.LogroDesc[i], 12, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                UiKit.Label(new Rect(cr.x + 14, cr.y + (ch > 66 ? 4 : 1), cw - 170, 26), Profile.LogroName[i], 19, claimed ? UiKit.Good : done ? UiKit.Gold : UiKit.White);
+                UiKit.Label(new Rect(cr.x + 14, cr.y + (ch > 66 ? 30 : 26), cw - 170, 20), Profile.LogroDesc[i], 12, UiKit.Mute, TextAnchor.MiddleLeft, false);
                 if (goal > 1)
                 {
                     if (Event.current.type == EventType.Repaint)
                     {
-                        var br0 = new Rect(cr.x + 14, cr.y + 56, cw - 300, 6); var oc = GUI.color; GUI.color = new Color(0, 0, 0, .45f); GUI.DrawTexture(br0, Texture2D.whiteTexture);
+                        var br0 = new Rect(cr.x + 14, cr.y + ch - 15, cw - 300, 6); var oc = GUI.color; GUI.color = new Color(0, 0, 0, .45f); GUI.DrawTexture(br0, Texture2D.whiteTexture);
                         GUI.color = claimed ? UiKit.Good : UiKit.Cyan; GUI.DrawTexture(new Rect(br0.x, br0.y, br0.width * Mathf.Clamp01(cur / (float)goal), br0.height), Texture2D.whiteTexture); GUI.color = oc;
                     }
-                    UiKit.Label(new Rect(cr.x + cw - 280, cr.y + 49, 156, 20), cur + " / " + goal, 12, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                    UiKit.Label(new Rect(cr.x + cw - 280, cr.y + ch - 22, 156, 20), cur + " / " + goal, 12, UiKit.Mute, TextAnchor.MiddleLeft, false);
                 }
-                var br = new Rect(cr.xMax - 118, cr.y + 12, 106, 48);
+                var br = new Rect(cr.xMax - 118, cr.y + (ch - 48) / 2, 106, 48);
                 if (claimed) UiKit.Button(br, "LISTO", K.Ghost, false, 18);
                 else if (done) { if (UiKit.Button(br, "+" + Profile.LogroReward[i] + " ●", K.Orange, true, 20, "RECLAMAR")) { int a = Profile.ClaimLogro(i); World.GameAudio.PlayPop(); message = $"¡Logro «{Profile.LogroName[i]}»! +{a} monedas"; } }
                 else UiKit.Button(br, "+" + Profile.LogroReward[i] + " ●", K.Dark, false, 18);
@@ -235,10 +237,10 @@ namespace JetSkiRivals.Net
         // ---------------------------------------------------------------- carrera en solitario
         void SoloMenu(float W, float H)
         {
-            float x = 40, y = 40, w = 560, pad = 30; UiKit.Panel(new Rect(x, y, w, H - 80));
-            float ix = x + pad, iw = w - pad * 2, cy = y + 20;
+            float x = 40, y = 40, w = Mathf.Min(W - 80, 1120), pad = 30; UiKit.Panel(new Rect(x, y, w, H - 80));
+            float lw = 500, ix = x + pad, iw = lw, cy = y + 20;
             UiKit.Label(new Rect(ix, cy, iw, 54), "CARRERA", 44, UiKit.Cyan, TextAnchor.MiddleLeft, true, true); cy += 50;
-            UiKit.Label(new Rect(ix, cy, iw, 24), "Circuito Caribe · 839 m · 13 puertas · sin Wi-Fi ni permisos", 16, UiKit.Mute, TextAnchor.MiddleLeft, false); cy += 32;
+            UiKit.Label(new Rect(ix, cy, iw, 24), "Contra bots · sin Wi-Fi ni permisos", 16, UiKit.Mute, TextAnchor.MiddleLeft, false); cy += 32;
             UiKit.Label(new Rect(ix, cy, iw, 22), "VUELTAS", 15, UiKit.Mute); cy += 22; int li = System.Array.IndexOf(lapVals, pLaps); li = UiKit.Seg(new Rect(ix, cy, iw, 46), lapLabels, li < 0 ? 1 : li, 22); pLaps = lapVals[li]; cy += 54;
             UiKit.Label(new Rect(ix, cy, iw, 22), "RIVALES", 15, UiKit.Mute); cy += 22; pBots = 1 + UiKit.Seg(new Rect(ix, cy, iw, 46), new[] { "1 BOT", "2 BOTS", "3 BOTS" }, Mathf.Clamp(pBots, 1, 3) - 1, 21); cy += 54;
             UiKit.Label(new Rect(ix, cy, iw, 22), "MODO  ·  POWER-UPS: cajas con torpedos, barriles, escudos…", 15, UiKit.Mute); cy += 22; int md = UiKit.Seg(new Rect(ix, cy, iw, 46), new[] { "CARRERA", "POWER-UPS" }, pItems ? 1 : 0, 21); if ((md == 1) != pItems) { pItems = md == 1; PlayerPrefs.SetInt("items", pItems ? 1 : 0); } cy += 54;
@@ -246,10 +248,98 @@ namespace JetSkiRivals.Net
             var labs = new string[4]; for (int i = 0; i < 4; i++) labs[i] = BotProfile.Label((BotDifficulty)i); pDiff = (BotDifficulty)UiKit.Seg(new Rect(ix, cy, iw, 46), labs, (int)pDiff, 20); cy += 56;
             float sc = pLaps <= 1 ? .6f : pLaps >= 5 ? 1.5f : 1f;
             UiKit.Pill(new Rect(ix, cy, iw, 44), "Premio por ganar:  " + Gold("● " + Cn(Mathf.RoundToInt(350 * sc))) + (pLaps == 1 ? "   (carrera corta)" : pLaps == 5 ? "   (carrera larga ×1,5)" : ""), 19, UiKit.White, TextAnchor.MiddleCenter); cy += 54;
-            if (UiKit.Button(new Rect(ix, cy, iw, 66), "A LA PARRILLA", K.Orange, true, 32)) StartPractice(pBots); cy += 76;
+            bool open = Profile.OwnsCircuit(pCircuit);
+            if (UiKit.Button(new Rect(ix, cy, iw, 66), open ? "A LA PARRILLA" : "CIRCUITO BLOQUEADO", K.Orange, open, 32)) StartPractice(pBots); cy += 76;
             float hw = (iw - 12) / 2;
-            if (UiKit.Button(new Rect(ix, cy, hw, 48), "CONTRARRELOJ", K.Dark, true, 20)) StartPractice(0);
+            if (UiKit.Button(new Rect(ix, cy, hw, 48), "CONTRARRELOJ", K.Dark, open, 20)) StartPractice(0);
             if (UiKit.Button(new Rect(ix + hw + 12, cy, hw, 48), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Jugar;
+            // ---- columna derecha: circuito ----
+            float rx = ix + lw + 34, rw = x + w - pad - rx; int ns = CircuitPicker(new Rect(rx, y + 20, rw, H - 80 - 40), pCircuit); if (ns != pCircuit) SetCircuit(ns, true);
+        }
+
+        /// <summary>Selector de circuito: mapa grande del elegido (con su largo, estilo y tu mejor vuelta) y un botón por circuito. Los bloqueados se pueden mirar pero no correr.</summary>
+        int CircuitPicker(Rect r, int sel)
+        {
+            float cy = r.y;
+            UiKit.Label(new Rect(r.x, cy, r.width, 26), "CIRCUITO", 15, UiKit.Mute); cy += 26;
+            var names = new string[TrackData.CircuitCount]; for (int i = 0; i < names.Length; i++) names[i] = TrackData.Names[i];
+            sel = UiKit.Seg(new Rect(r.x, cy, r.width, 46), names, sel, r.width < 460 ? 15 : 17); cy += 56;
+            bool open = Profile.OwnsCircuit(sel); float mh = Mathf.Min(300, r.height - 56 - 140);
+            var mr = new Rect(r.x, cy, r.width, mh); UiKit.Card(mr, false); DrawCircuitMap(new Rect(mr.x, mr.y + 6, mr.width, mr.height - 12), sel, open ? 1f : .35f);
+            if (!open) UiKit.Label(mr, "BLOQUEADO", 46, UiKit.Gold, TextAnchor.MiddleCenter, true, true);
+            cy += mh + 10;
+            UiKit.Label(new Rect(r.x, cy, r.width, 40), TrackData.Names[sel], 36, UiKit.White, TextAnchor.MiddleLeft, true, true); cy += 40;
+            UiKit.Label(new Rect(r.x, cy, r.width, 24), $"{Mathf.RoundToInt(TrackData.LengthOf(sel))} m  ·  {TrackData.GatesOf(sel)} puertas  ·  {TrackData.Style[sel]}", 16, UiKit.Mute, TextAnchor.MiddleLeft, false); cy += 28;
+            if (open) { float bl = Profile.BestLapOf(sel); UiKit.Label(new Rect(r.x, cy, r.width, 24), bl > 0 ? "Tu mejor vuelta:  " + Gold(Tm(bl)) : "Todavía no corriste acá.", 16, UiKit.White, TextAnchor.MiddleLeft, false); }
+            else UiKit.Label(new Rect(r.x, cy, r.width, 48), $"Se desbloquea al correr la carrera {System.Array.IndexOf(Championship.Order, sel) + 1} de la Copa Caribe.", 16, UiKit.Gold, TextAnchor.UpperLeft, false, false, true, true);
+            return sel;
+        }
+
+        /// <summary>Dibuja el trazado de un circuito dentro de «r» (sirve para el selector y para la copa).</summary>
+        static void DrawCircuitMap(Rect r, int id, float alpha = 1f, float line = 3.6f)
+        {
+            var p = TrackData.Preview(id); Vector2 mn = new Vector2(1e9f, 1e9f), mx = new Vector2(-1e9f, -1e9f); foreach (var v in p) { mn = Vector2.Min(mn, v); mx = Vector2.Max(mx, v); }
+            Vector2 sz = mx - mn; float pd = Mathf.Min(r.width, r.height) * .1f + 8f; float k = Mathf.Min((r.width - pd * 2) / sz.x, (r.height - pd * 2) / sz.y); Vector2 off = new Vector2(r.x + (r.width - sz.x * k) / 2, r.y + (r.height - sz.y * k) / 2);
+            for (int i = 0; i < p.Length; i++) UiKit.Disc(new Vector2(off.x + (p[i].x - mn.x) * k, off.y + (mx.y - p[i].y) * k), line + 3.2f, new Color(.2f, .55f, .85f, .45f * alpha));
+            for (int i = 0; i < p.Length; i++) UiKit.Disc(new Vector2(off.x + (p[i].x - mn.x) * k, off.y + (mx.y - p[i].y) * k), line, new Color(1f, 1f, 1f, .92f * alpha));
+            UiKit.Disc(new Vector2(off.x + (p[0].x - mn.x) * k, off.y + (mx.y - p[0].y) * k), line + 3.5f, new Color(UiKit.Gold.r, UiKit.Gold.g, UiKit.Gold.b, alpha));
+        }
+
+        // ---------------------------------------------------------------- copa (campeonato)
+        bool copaResetArmed;
+        void CopaMenu(float W, float H)
+        {
+            if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape && !Updater.ModalOn) { screen = Screen_.Jugar; Event.current.Use(); return; }
+            float x = 40, y = 40, w = Mathf.Min(W - 80, 1120), pad = 30, ph = H - 80; UiKit.Panel(new Rect(x, y, w, ph));
+            float ix = x + pad, cy = y + 16, lw = 560;
+            UiKit.Label(new Rect(ix, cy, w - pad * 2, 52), "COPA CARIBE", 46, UiKit.Gold, TextAnchor.MiddleLeft, true, true); cy += 50;
+            UiKit.Label(new Rect(ix, cy, lw, 24), $"{Championship.Rounds} carreras · {Championship.LapsPerRace} vueltas cada una · puntos 10-6-4-2", 16, UiKit.Mute, TextAnchor.MiddleLeft, false); cy += 36;
+            // ---- izquierda: las 4 carreras ----
+            int round = Championship.Round; bool started = Championship.Started, fin = Championship.Finished; float rowH = 84;
+            for (int i = 0; i < Championship.Rounds; i++)
+            {
+                int c = Championship.Order[i]; var rr = new Rect(ix, cy + i * (rowH + 8), lw, rowH); bool cur = started && !fin && i == round, done = started && (fin || i < round);
+                UiKit.Card(rr, cur); DrawCircuitMap(new Rect(rr.x + 4, rr.y + 4, 120, rowH - 8), c, 1f, 2.4f);
+                UiKit.Label(new Rect(rr.x + 134, rr.y + 6, 270, 32), $"{i + 1}.  {TrackData.Names[c]}", 26, done ? UiKit.Good : cur ? UiKit.Gold : UiKit.White, TextAnchor.MiddleLeft, true, true);
+                UiKit.Label(new Rect(rr.x + 134, rr.y + 40, 280, 22), $"{Mathf.RoundToInt(TrackData.LengthOf(c))} m · {TrackData.Style[c]}", 14, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                if (!Profile.OwnsCircuit(c)) UiKit.Label(new Rect(rr.x + 134, rr.y + 58, 280, 20), "Se desbloquea al correrla", 13, UiKit.Gold, TextAnchor.MiddleLeft, false);
+                if (done) { int mp = Championship.MyPos(i); UiKit.Label(new Rect(rr.xMax - 140, rr.y + 8, 128, 36), mp >= 1 && mp <= 4 ? mp + "º" : "—", 30, mp == 1 ? UiKit.Gold : UiKit.White, TextAnchor.MiddleRight, true, true); UiKit.Label(new Rect(rr.xMax - 140, rr.y + 46, 128, 24), "+" + Championship.MyPts(i) + " pts", 17, UiKit.Mute, TextAnchor.MiddleRight, false); }
+                else if (cur) UiKit.Label(new Rect(rr.xMax - 160, rr.y, 148, rowH), "SIGUIENTE", 17, UiKit.Gold, TextAnchor.MiddleRight);
+            }
+            // ---- derecha: tabla y premios ----
+            float rx = ix + lw + 30, rw = x + w - pad - rx, ry = y + 70;
+            UiKit.Label(new Rect(rx, ry, rw, 24), "CLASIFICACIÓN", 15, UiKit.Mute); ry += 26; var ord = Championship.Standing();
+            for (int i = 0; i < ord.Length; i++)
+            {
+                int who = ord[i]; var rr = new Rect(rx, ry + i * 46, rw, 42); bool me = who == 0; UiKit.Card(rr, me && started);
+                UiKit.Label(new Rect(rr.x + 12, rr.y, 40, rr.height), (i + 1) + "º", 22, i == 0 && started ? UiKit.Gold : UiKit.White, TextAnchor.MiddleLeft);
+                UiKit.Label(new Rect(rr.x + 56, rr.y, rw - 170, rr.height), me ? (alias.Length > 0 ? alias : "TÚ") : Championship.Racer[who] + " · BOT", 20, me ? UiKit.Cyan : UiKit.White, TextAnchor.MiddleLeft, me, false, true);
+                UiKit.Label(new Rect(rr.xMax - 110, rr.y, 98, rr.height), Championship.Pts(who) + " pts", 20, UiKit.White, TextAnchor.MiddleRight);
+            }
+            ry += 4 * 46 + 10;
+            UiKit.Label(new Rect(rx, ry, rw, 24), "PREMIOS DE LA COPA", 15, UiKit.Mute); ry += 26;
+            for (int i = 0; i < 4; i++) { UiKit.Label(new Rect(rx, ry, rw - 120, 26), $"{i + 1}º  ·  {Championship.CupName[i]}", 17, UiKit.White, TextAnchor.MiddleLeft, false); UiKit.Label(new Rect(rx + rw - 140, ry, 140, 26), "+" + Cn(Mathf.RoundToInt(Championship.CupPrize[i] * Profile.Multiplier())) + " ●", 17, UiKit.Gold, TextAnchor.MiddleRight); ry += 27; }
+            UiKit.Label(new Rect(rx, ry + 2, rw, 24), $"Tus copas:  oro {Profile.CupsGold}  ·  plata {Profile.CupsSilver}  ·  bronce {Profile.CupsBronze}", 15, UiKit.Mute, TextAnchor.MiddleLeft, false); ry += 30;
+            // ---- abajo: botones ----
+            float by = y + ph - 28 - 66, bx = ix;
+            if (fin)
+            {
+                int fp = Championship.FinalPos; UiKit.Label(new Rect(ix, by - 42, lw, 36), fp == 1 ? "¡CAMPEÓN DE LA COPA!" : $"Terminaste {fp}º en la copa", 26, fp == 1 ? UiKit.Gold : UiKit.White, TextAnchor.MiddleLeft, true, true);
+                if (UiKit.Button(new Rect(rx, by, rw, 66), "NUEVA COPA", K.Orange, true, 28)) { Championship.Reset(); }
+            }
+            else if (!started)
+            {
+                UiKit.Label(new Rect(rx, by - 78, rw, 22), "DIFICULTAD DE LOS RIVALES", 15, UiKit.Mute); var labs = new string[4]; for (int i = 0; i < 4; i++) labs[i] = BotProfile.Label((BotDifficulty)i);
+                pDiff = (BotDifficulty)UiKit.Seg(new Rect(rx, by - 54, rw, 46), labs, (int)pDiff, 19);
+                if (UiKit.Button(new Rect(rx, by + 2, rw, 64), "EMPEZAR LA COPA", K.Orange, true, 28)) { Championship.Begin((int)pDiff); StartCupRace(); }
+            }
+            else
+            {
+                if (UiKit.Button(new Rect(rx, by, rw, 66), $"CONTINUAR · CARRERA {round + 1} DE {Championship.Rounds}", K.Orange, true, 26, TrackData.Names[Championship.CurrentCircuit])) { copaResetArmed = false; StartCupRace(); }
+                if (UiKit.Button(new Rect(rx, by - 52, rw, 42), copaResetArmed ? "¿SEGURO? SE PIERDE EL AVANCE" : "REINICIAR LA COPA", K.Dark, true, 17)) { if (copaResetArmed) { Championship.Reset(); copaResetArmed = false; } else copaResetArmed = true; }
+            }
+            if (UiKit.Button(new Rect(bx, by + 10, 200, 46), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Jugar;
+            if (Event.current.type == EventType.Repaint) menuMouse = Event.current.mousePosition;
         }
 
         // ---------------------------------------------------------------- LAN
@@ -539,11 +629,13 @@ namespace JetSkiRivals.Net
                 cy += 52;
             }
             // ---- columna derecha: reglas ----
-            float ry = top; UiKit.Label(new Rect(rx, ry, colW, 24), "CARRERA · Circuito Caribe", 15, UiKit.Mute); ry += 26;
+            float ry = top; UiKit.Label(new Rect(rx, ry, colW, 24), "CARRERA · Circuito " + TrackData.Names[Mathf.Clamp(rs != null ? rs.Circuit.Value : 0, 0, TrackData.CircuitCount - 1)], 15, UiKit.Mute); ry += 26;
             if (host && me != null)
             {
                 UiKit.Label(new Rect(rx, ry, 140, 46), "Vueltas", 19, UiKit.White); int lp = rs.Laps.Value; int li = System.Array.IndexOf(lapVals, lp); int nli = UiKit.Seg(new Rect(rx + 140, ry, colW - 140, 46), lapLabels, li < 0 ? 1 : li, 21);
                 if (nli != li) { rs.Laps.Value = lapVals[nli]; pLaps = lapVals[nli]; HostChanged("Vueltas: " + lapVals[nli]); } ry += 54;
+                UiKit.Label(new Rect(rx, ry, 140, 46), "Circuito", 19, UiKit.White); int ci = rs.Circuit.Value; var cn = new string[TrackData.CircuitCount]; for (int q = 0; q < cn.Length; q++) cn[q] = TrackData.Names[q]; int nci = UiKit.Seg(new Rect(rx + 140, ry, colW - 140, 46), cn, ci, 14);
+                if (nci != ci) { if (Profile.OwnsCircuit(nci)) { SetCircuit(nci); rs.ServerSetCircuit(nci); HostChanged("Circuito: " + TrackData.Names[nci]); } else message = "Circuito bloqueado: corré la Copa Caribe para abrirlo."; } ry += 54;
                 UiKit.Label(new Rect(rx, ry, 140, 46), "Hora", 19, UiKit.White); int ti = UiKit.Seg(new Rect(rx + 140, ry, colW - 140, 46), Settings.TodNames, rs.TimeOfDay.Value, 15);
                 if (ti != rs.TimeOfDay.Value) { rs.TimeOfDay.Value = ti; Settings.Tod = ti; HostChanged("Hora del día: " + Settings.TodNames[ti]); } ry += 54;
                 UiKit.Label(new Rect(rx, ry, 190, 46), "Mejoras tienda", 19, UiKit.White); int ui = UiKit.Seg(new Rect(rx + 190, ry, colW - 190, 46), new[] { "NO", "SÍ" }, rs.UpgradesOn.Value ? 1 : 0, 20);
@@ -557,12 +649,17 @@ namespace JetSkiRivals.Net
                     float hw = (colW - 10) / 2;
                     if (UiKit.Button(new Rect(rx, ry, hw, 42), "+ AGREGAR BOT", K.Dark, true, 17) && bots.AddBot(bots.DefaultDifficulty)) HostChanged("El anfitrión agregó un bot");
                     if (UiKit.Button(new Rect(rx + hw + 10, ry, hw, 42), "– QUITAR BOT", K.Dark, true, 17) && bots.RemoveBot()) HostChanged("El anfitrión quitó un bot"); ry += 48;
-                    foreach (var bt in bots.Bots()) { if (UiKit.Button(new Rect(rx, ry, colW, 36), $"{bt.Alias.Value}: {BotProfile.Label((BotDifficulty)bt.Difficulty.Value)}  (tocar para cambiar)", K.Ghost, true, 15)) { var nd = (BotDifficulty)(((int)bt.Difficulty.Value + 1) % 4); bots.SetDifficulty(bt, nd); HostChanged($"{bt.Alias.Value} ahora es {BotProfile.Label(nd)}"); } ry += 40; }
+                    var botList = new List<PlayerSki>(bots.Bots()); if (botList.Count > 0)
+                    {
+                        float bwid = (colW - 8 * (botList.Count - 1)) / botList.Count;   // los bots van en una sola fila: tocar uno cambia su dificultad
+                        for (int q = 0; q < botList.Count; q++) { var bt = botList[q]; if (UiKit.Button(new Rect(rx + q * (bwid + 8), ry, bwid, 36), $"{bt.Alias.Value.ToString().Replace(" · BOT", "")}: {BotProfile.Label((BotDifficulty)bt.Difficulty.Value)}", K.Ghost, true, 14)) { var nd = (BotDifficulty)(((int)bt.Difficulty.Value + 1) % 4); bots.SetDifficulty(bt, nd); HostChanged($"{bt.Alias.Value} ahora es {BotProfile.Label(nd)}"); } }
+                        ry += 40; UiKit.Label(new Rect(rx, ry - 2, colW, 18), "Tocá un bot para cambiar su dificultad", 12, UiKit.Mute, TextAnchor.MiddleLeft, false); ry += 18;
+                    }
                 }
             }
             else if (rs != null)
             {
-                UiKit.Pill(new Rect(rx, ry, colW, 44), $"{rs.Laps.Value} vueltas  ·  {Settings.TodNames[Mathf.Clamp(rs.TimeOfDay.Value, 0, 3)]}  ·  mejoras {(rs.UpgradesOn.Value ? "SÍ" : "NO")}  ·  {(rs.ItemsOn.Value ? "POWER-UPS" : "carrera")}", 18, UiKit.White, TextAnchor.MiddleCenter);
+                UiKit.Pill(new Rect(rx, ry, colW, 44), $"{TrackData.Names[Mathf.Clamp(rs.Circuit.Value, 0, TrackData.CircuitCount - 1)]}  ·  {rs.Laps.Value} vueltas  ·  {Settings.TodNames[Mathf.Clamp(rs.TimeOfDay.Value, 0, 3)]}  ·  mejoras {(rs.UpgradesOn.Value ? "SÍ" : "NO")}  ·  {(rs.ItemsOn.Value ? "POWER-UPS" : "carrera")}", 18, UiKit.White, TextAnchor.MiddleCenter);
             }
             // ---- botones de abajo ----
             float by = pr.yMax - 28 - 66;

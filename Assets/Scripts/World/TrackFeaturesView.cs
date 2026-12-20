@@ -16,6 +16,9 @@ namespace JetSkiRivals.World
 
         bool[] taken; int lastLap = -1, lastPhase = -1, chain; float chainT, airT, airPeak; bool inPad, wasAir, jumpSnd, showing = true;
 
+        /// <summary>Cada circuito trae su propio juego de monedas: al activarse (cambio de circuito) vuelve a evaluar la fase de la sala.</summary>
+        void OnEnable() { lastPhase = -1; lastLap = -1; if (taken != null) { for (int i = 0; i < taken.Length; i++) taken[i] = false; ShowCoins(false); } }
+
         void Start()
         {
             TrackFeatures.Build(); if (coinObjs == null) coinObjs = new Transform[0]; int n = coinObjs.Length; taken = new bool[n];

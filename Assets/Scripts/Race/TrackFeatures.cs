@@ -19,28 +19,33 @@ namespace JetSkiRivals.Race
 
         public static Zone[] Ramps, Pads; public static Vector3[] Coins; public static int[] CoinValue; public static Vector3[] Barrels;
         static bool built;
+        /// <summary>Largo de referencia del Caribe: las posiciones de los extras de los demás circuitos se reparten con la misma proporción.</summary>
+        const float RefLength = 839f;
+        public static void Reset() { built = false; }
 
         public static void Build()
         {
             if (built) return; built = true; TrackData.Build();
+            float k = TrackData.Length / RefLength, span = TrackData.Current == 0 ? 1f : 1.9f;   // en los otros circuitos se busca la recta en una ventana más ancha
             var taken = new List<float>(); var rampArcs = new List<float>(); var padArcs = new List<float>();
             // rampas: tramos rectos largos (ataque + salto + aterrizaje)
-            foreach (float s in new[] { 170f, 440f, 700f }) { float a = Straight(s, 40f, 16f, 40f, taken, 40f, 14f); rampArcs.Add(a); taken.Add(a); }
+            foreach (float s in new[] { 170f, 440f, 700f }) { float a = Straight(s * k, 40f * span, 16f, 40f, taken, 40f, 14f); rampArcs.Add(a); taken.Add(a); }
             // plataformas de impulso: una justo después de la salida, una justo antes de la 2.ª rampa (salto largo) y dos más en rectas
-            float p0 = Straight(80f, 25f, 6f, 24f, taken, 32f, 10f); padArcs.Add(p0); taken.Add(p0);
+            float p0 = Straight(80f * k, 25f * span, 6f, 24f, taken, 32f, 10f); padArcs.Add(p0); taken.Add(p0);
             padArcs.Add(rampArcs[1] - 38f); taken.Add(rampArcs[1] - 38f);
-            foreach (float s in new[] { 590f, 790f }) { float a = Straight(s, 30f, 6f, 24f, taken, 32f, 10f); padArcs.Add(a); taken.Add(a); }
+            foreach (float s in new[] { 590f, 790f }) { float a = Straight(s * k, 30f * span, 6f, 24f, taken, 32f, 10f); padArcs.Add(a); taken.Add(a); }
 
             Ramps = new Zone[rampArcs.Count]; for (int i = 0; i < Ramps.Length; i++) Ramps[i] = MakeZone(rampArcs[i], 0f, RampLen, RampWid, RampH);
             Pads = new Zone[padArcs.Count]; for (int i = 0; i < Pads.Length; i++) Pads[i] = MakeZone(padArcs[i], 0f, PadLen, PadWid, 0f);
 
             var coins = new List<Vector3>(); var vals = new List<int>();
             // estelas de monedas por la pista (con un leve zigzag)
-            int tr = 0; foreach (float s0 in new[] { 118f, 238f, 335f, 508f, 628f, 748f })
+            int tr = 0; foreach (float s0r in new[] { 118f, 238f, 335f, 508f, 628f, 748f })
             {
-                for (int k = 0; k < 6; k++)
+                float s0 = s0r * k;
+                for (int kk = 0; kk < 6; kk++)
                 {
-                    float s = s0 + k * 6.5f; var z = MakeZone(s, Mathf.Sin(k * .95f + tr * 1.7f) * 4f, 0, 0, 0);
+                    float s = s0 + kk * 6.5f; var z = MakeZone(s, Mathf.Sin(kk * .95f + tr * 1.7f) * 4f, 0, 0, 0);
                     var p = z.c; p.y = 1.05f; if (InsideAny(p, 5f)) continue; coins.Add(p); vals.Add(1);
                 }
                 tr++;
@@ -55,11 +60,11 @@ namespace JetSkiRivals.Race
 
             // barriles flotantes en grupos de tres hacia un lado de la pista
             var bar = new List<Vector3>(); int side = 1;
-            foreach (float s0 in new[] { 208f, 520f, 652f })
+            foreach (float s0r in new[] { 208f, 520f, 652f })
             {
-                float s = s0; for (int guard = 0; guard < 8; guard++) { var z0 = MakeZone(s, 0, 0, 0, 0); if (!InsideAny(z0.c, 22f)) break; s += 14f; }
+                float s = s0r * k; for (int guard = 0; guard < 8; guard++) { var z0 = MakeZone(s, 0, 0, 0, 0); if (!InsideAny(z0.c, 22f)) break; s += 14f; }
                 float[] da = { 0f, 3.4f, 6.3f }, off = { 9.5f, 12.2f, 9.0f };
-                for (int k = 0; k < 3; k++) bar.Add(MakeZone(s + da[k], off[k] * side, 0, 0, 0).c);
+                for (int j = 0; j < 3; j++) bar.Add(MakeZone(s + da[j], off[j] * side, 0, 0, 0).c);
                 side = -side;
             }
             Barrels = bar.ToArray();

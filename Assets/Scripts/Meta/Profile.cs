@@ -28,6 +28,8 @@ namespace JetSkiRivals.Meta
         {
             public int coins = StartCoins; public int[] lv = new int[4]; public int flame, vest, ownF = 1, ownV = 1; public int look = PilotLook.Presets[0].look; public int races, wins, podiums; public float bestLap = -1f; public int earned;
             public int mult, wake, ownW = 1, jumps, perfect, dailyDay = -1, streak, maxStreak, ach;
+            // circuitos: desbloqueados (bits; Caribe y Manglar de entrada), mejor vuelta de cada uno, copas del campeonato (oro, plata, bronce) y copas perfectas (4 victorias)
+            public int ownC = 3, cupG, cupS, cupB, cupPerf; public float[] bestC = { -1f, -1f, -1f, -1f };
             // misiones del día y de la semana: contadores del período, qué premios ya se cobraron (bits 0-2 misiones, bit 3 bono de las 3) y de qué día/semana son
             public int dayKey = -1, dRaces, dWins, dPod, dJumps, dPick, dPerf, dEarn, dClaim, weekKey = -1, wRaces, wWins, wPod, wJumps, wPick, wPerf, wEarn, wClaim;   // multiplicador de monedas, estela, contadores, bono diario y logros cobrados
         }
@@ -50,6 +52,8 @@ namespace JetSkiRivals.Meta
         {
             try { d = JsonUtility.FromJson<Data>(PlayerPrefs.GetString("perfil_v1", "")); } catch { d = null; }
             if (d == null) d = new Data(); if (d.lv == null || d.lv.Length != 4) d.lv = new int[4];
+            if (d.bestC == null || d.bestC.Length != 4) d.bestC = new[] { -1f, -1f, -1f, -1f }; if (d.bestLap > 0 && d.bestC[0] <= 0) d.bestC[0] = d.bestLap;   // el récord anterior era del Caribe
+            d.ownC |= 3;
         }
         public static void Save() { PlayerPrefs.SetString("perfil_v1", JsonUtility.ToJson(D)); PlayerPrefs.Save(); }
 
@@ -57,7 +61,23 @@ namespace JetSkiRivals.Meta
         public static int Level(int i) => D.lv[i];
         public static int Look => PilotLook.Sanitize(D.look); public static void SetLook(int l) { D.look = PilotLook.Sanitize(l); Save(); }
         public static int Flame => D.flame; public static int Vest => D.vest;
-        public static int Races => D.races; public static int Wins => D.wins; public static int Podiums => D.podiums; public static int Earned => D.earned; public static float BestLap => D.bestLap;
+        public static int Races => D.races; public static int Wins => D.wins; public static int Podiums => D.podiums; public static int Earned => D.earned; public static float BestLap => D.bestC[0];   // récord del Caribe (el de siempre)
+        // ---- circuitos y copas ----
+        public static bool OwnsCircuit(int c) => (D.ownC & (1 << Mathf.Clamp(c, 0, 3))) != 0;
+        public static bool UnlockCircuit(int c) { if (OwnsCircuit(c)) return false; D.ownC |= 1 << c; Save(); return true; }
+        public static float BestLapOf(int c) => D.bestC[Mathf.Clamp(c, 0, 3)];
+        public static int CupsGold => D.cupG; public static int CupsSilver => D.cupS; public static int CupsBronze => D.cupB; public static int CupsPerfect => D.cupPerf;
+        public static void AddCup(int pos, bool perfect) { if (pos == 1) D.cupG++; else if (pos == 2) D.cupS++; else if (pos == 3) D.cupB++; if (perfect) D.cupPerf++; Save(); }
+        /// <summary>Suma una línea más (con monedas) al premio de la última carrera: el premio gordo de la copa.</summary>
+        public static void AppendReward(string line, int amount)
+        {
+            if (amount <= 0) return; D.coins += amount; D.earned += amount; D.dEarn += amount; D.wEarn += amount; Save();
+            var l = new System.Collections.Generic.List<string>(Last.lines ?? new string[0]); var a = new System.Collections.Generic.List<int>(Last.amounts ?? new int[0]); l.Add(line); a.Add(amount);
+            Last = new Reward { total = Last.total + amount, lines = l.ToArray(), amounts = a.ToArray(), recordLap = Last.recordLap };
+        }
+        /// <summary>Vuelta rapidísima: menos de 35 s en el Caribe o, en los otros circuitos, el tiempo equivalente por metro.</summary>
+        static bool FastLap() { for (int c = 0; c < 4; c++) if (D.bestC[c] > 0 && D.bestC[c] / Race.TrackData.LengthOf(c) * 839f < 35f) return true; return false; }
+
         // ---- extras de la tienda: multiplicador de monedas y estela de color ----
         public static readonly int[] MultCost = { 500, 900, 1500, 2400, 3600 };
         public static int MultLevel => D.mult; public static float Multiplier(int lv) => 1f + .2f * lv; public static float Multiplier() => Multiplier(D.mult);
@@ -100,13 +120,13 @@ namespace JetSkiRivals.Meta
         public static int Jumps => D.jumps; public static int Perfect => D.perfect;
         public static void AddJump() { D.jumps++; D.dJumps++; D.wJumps++; if (D.jumps % 5 == 0) Save(); }
         public static void AddPerfect() { D.perfect++; D.dPerf++; D.wPerf++; Save(); }
-        public static readonly string[] LogroName = { "Primera carrera", "Primera victoria", "Subí al podio", "Campeón", "Veterano", "Ahorrista", "Vuelta de campeón", "Arranque perfecto", "Saltador", "Constante", "Con estilo", "Al máximo" };
+        public static readonly string[] LogroName = { "Primera carrera", "Primera victoria", "Subí al podio", "Campeón", "Veterano", "Ahorrista", "Vuelta de campeón", "Arranque perfecto", "Saltador", "Constante", "Con estilo", "Al máximo", "Campeón de la copa", "Copa perfecta" };
         public static readonly string[] LogroDesc =
         {
             "Terminá una carrera.", "Ganá una carrera contra bots.", "Terminá entre los 3 primeros 5 veces.", "Ganá 10 carreras.", "Corré 25 carreras.", "Ganá 5.000 monedas en total.",
-            "Hacé una vuelta en menos de 35 segundos.", "Apretá el turbo justo en el «¡YA!».", "Hacé 25 saltos.", "Reclamá el bono diario 3 días seguidos.", "Comprá una llama, un chaleco o una estela.", "Subí una mejora (o el multiplicador) al nivel 5."
+            "Vuelta bajo 35 s (Caribe; en otros, proporcional).", "Apretá el turbo justo en el «¡YA!».", "Hacé 25 saltos.", "Reclamá el bono diario 3 días seguidos.", "Comprá una llama, un chaleco o una estela.", "Subí una mejora (o el multiplicador) al nivel 5.", "Terminá primero la Copa Caribe.", "Ganá las 4 carreras de la Copa Caribe."
         };
-        public static readonly int[] LogroReward = { 50, 100, 150, 400, 250, 300, 200, 100, 150, 120, 100, 300 };
+        public static readonly int[] LogroReward = { 50, 100, 150, 400, 250, 300, 200, 100, 150, 120, 100, 300, 500, 800 };
         public static int LogroCount => LogroName.Length;
         /// <summary>Avance del logro i: actual y objetivo (los de «sí o no» van 0/1).</summary>
         public static void LogroProgress(int i, out int cur, out int goal)
@@ -114,9 +134,10 @@ namespace JetSkiRivals.Meta
             switch (i)
             {
                 case 0: goal = 1; cur = D.races; break; case 1: goal = 1; cur = D.wins; break; case 2: goal = 5; cur = D.podiums; break; case 3: goal = 10; cur = D.wins; break;
-                case 4: goal = 25; cur = D.races; break; case 5: goal = 5000; cur = D.earned; break; case 6: goal = 1; cur = D.bestLap > 0 && D.bestLap < 35f ? 1 : 0; break;
+                case 4: goal = 25; cur = D.races; break; case 5: goal = 5000; cur = D.earned; break; case 6: goal = 1; cur = FastLap() ? 1 : 0; break;
                 case 7: goal = 1; cur = D.perfect; break; case 8: goal = 25; cur = D.jumps; break; case 9: goal = 3; cur = D.maxStreak; break;
                 case 10: goal = 1; cur = (D.ownF > 1 || D.ownV > 1 || D.ownW > 1) ? 1 : 0; break;
+                case 12: goal = 1; cur = D.cupG; break; case 13: goal = 1; cur = D.cupPerf; break;
                 default: goal = 1; cur = (D.mult >= MaxLv || D.lv[0] >= MaxLv || D.lv[1] >= MaxLv || D.lv[2] >= MaxLv || D.lv[3] >= MaxLv) ? 1 : 0; break;
             }
             cur = Mathf.Min(cur, goal);
@@ -193,7 +214,7 @@ namespace JetSkiRivals.Meta
         static readonly int[] byRank = { 350, 220, 140, 90 };
 
         /// <summary>Calcula, entrega y guarda el premio de una carrera. rank 1..total; total==1 es contrarreloj.</summary>
-        public static Reward AwardRace(int rank, int total, bool dnf, bool fastestLap, float myBestLap, int laps, int pickups = 0)
+        public static Reward AwardRace(int rank, int total, bool dnf, bool fastestLap, float myBestLap, int laps, int pickups = 0, int circuit = 0)
         {
             var lines = new System.Collections.Generic.List<string>(); var amts = new System.Collections.Generic.List<int>();
             float scale = laps <= 1 ? .6f : laps >= 5 ? 1.5f : 1f; bool record = false;
@@ -202,7 +223,7 @@ namespace JetSkiRivals.Meta
             else if (total <= 1) Add("Contrarreloj completada", 100);
             else Add($"Posición {rank}º de {total}", byRank[Mathf.Clamp(rank - 1, 0, 3)]);
             if (!dnf && fastestLap && total > 1) Add("Vuelta más rápida de la carrera", 50);
-            if (!dnf && myBestLap > 0 && (D.bestLap < 0 || myBestLap < D.bestLap - 0.005f)) { if (D.bestLap > 0) Add("Récord personal de vuelta", 60); D.bestLap = myBestLap; record = true; }
+            int cc = Mathf.Clamp(circuit, 0, 3); if (!dnf && myBestLap > 0 && (D.bestC[cc] < 0 || myBestLap < D.bestC[cc] - 0.005f)) { if (D.bestC[cc] > 0) Add("Récord personal de vuelta", 60); D.bestC[cc] = myBestLap; if (cc == 0) D.bestLap = myBestLap; record = true; }
             if (pickups > 0) { lines.Add($"Monedas recogidas en el circuito"); amts.Add(pickups); }
             int sum = 0; foreach (var a in amts) sum += a;
             if (D.mult > 0 && sum > 0) { int bonus = Mathf.RoundToInt(sum * (Multiplier() - 1f)); if (bonus > 0) { lines.Add($"Multiplicador de monedas  x{Multiplier().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}"); amts.Add(bonus); sum += bonus; } }

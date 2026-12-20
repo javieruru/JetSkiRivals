@@ -107,7 +107,7 @@ public static partial class BuildBayScene
         Directory.CreateDirectory("Assets/Scenes"); EditorSceneManager.SaveScene(scene, "Assets/Scenes/Bahia.unity");
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene("Assets/Scenes/Bahia.unity", true) };
         Debug.Log("Escena Bahia creada. Muelle cargado: " + (pierAsset != null));
-        Shot(c, "Assets/../Screenshots/bahia_frente.png"); Overview(c, "Assets/../Screenshots/circuito_vista_aerea.png");
+        Shot(c, "Assets/../Screenshots/bahia_frente.png"); CircuitShots(c);
     }
 
     static readonly System.Collections.Generic.List<Material> lampMats = new System.Collections.Generic.List<Material>(); static readonly System.Collections.Generic.List<Color> lampCols = new System.Collections.Generic.List<Color>();
@@ -132,17 +132,68 @@ public static partial class BuildBayScene
         if (!collider) Object.DestroyImmediate(g.GetComponent<Collider>()); GameObjectUtility.SetStaticEditorFlags(g, StaticEditorFlags.BatchingStatic); return g;
     }
 
-    /// <summary>Circuito «Caribe»: boyas de borde (rojas a la izquierda, verdes a la derecha), puertas de control numeradas, arco de meta a cuadros, islas y palmeras (provisionales, generadas por código).</summary>
+    static Material mRed, mGreen, mWhite, mOrange, mSand, mGrass, mTrunk, mLeaf, mRock, mChk;
+    static readonly System.Collections.Generic.List<GameObject> circuitRoots = new System.Collections.Generic.List<GameObject>();
+
+    /// <summary>Todos los circuitos: cada uno cuelga de su propio objeto «Circuito_Nombre» (boyas de borde, puertas numeradas, arco de meta, islas, palmeras, rocas, rampas…).
+    /// Los materiales y mallas se crean una sola vez; «CircuitSwitch» deja activo solo el elegido.</summary>
     static void BuildCircuit()
     {
-        JetSkiRivals.Race.TrackData.Build(); var root = new GameObject("Circuito").transform;
-        var red = Lamp(Lit2("Boya_roja", new Color(.92f, .12f, .1f), .6f), new Color(1f, .1f, .08f)); var green = Lamp(Lit2("Boya_verde", new Color(.1f, .75f, .25f), .6f), new Color(.1f, 1f, .25f)); var white = Lit2("Boya_blanca", new Color(.95f, .95f, .95f), .5f);
-        var orange = Lamp(Lit2("Puerta_naranja", new Color(1f, .45f, .05f), .45f), new Color(1f, .5f, .08f)); var sand = Lit2("Isla_arena", new Color(.93f, .84f, .55f), .15f); var grass = Lit2("Isla_pasto", new Color(.2f, .6f, .22f), .2f);
-        var trunk = Lit2("Palma_tronco", new Color(.45f, .3f, .15f), .15f); var leaf = Lit2("Palma_hoja", new Color(.1f, .55f, .15f), .25f); var rock = Lit2("Roca", new Color(.42f, .42f, .44f), .2f);
+        var host = new GameObject("Circuitos"); var cs = host.AddComponent<CircuitSwitch>();
+        mRed = Lamp(Lit2("Boya_roja", new Color(.92f, .12f, .1f), .6f), new Color(1f, .1f, .08f)); mGreen = Lamp(Lit2("Boya_verde", new Color(.1f, .75f, .25f), .6f), new Color(.1f, 1f, .25f)); mWhite = Lit2("Boya_blanca", new Color(.95f, .95f, .95f), .5f);
+        mOrange = Lamp(Lit2("Puerta_naranja", new Color(1f, .45f, .05f), .45f), new Color(1f, .5f, .08f)); mSand = Lit2("Isla_arena", new Color(.93f, .84f, .55f), .15f); mGrass = Lit2("Isla_pasto", new Color(.2f, .6f, .22f), .2f);
+        mTrunk = Lit2("Palma_tronco", new Color(.45f, .3f, .15f), .15f); mLeaf = Lit2("Palma_hoja", new Color(.1f, .55f, .15f), .25f); mRock = Lit2("Roca", new Color(.42f, .42f, .44f), .2f);
         // textura a cuadros para la meta
         var ck = new Texture2D(16, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point }; for (int y = 0; y < 2; y++) for (int x = 0; x < 16; x++) ck.SetPixel(x, y, ((x + y) % 2 == 0) ? Color.white : Color.black); ck.Apply();
         File.WriteAllBytes("Assets/Materials/Cuadros.png", ck.EncodeToPNG()); AssetDatabase.ImportAsset("Assets/Materials/Cuadros.png"); var cki = (TextureImporter)AssetImporter.GetAtPath("Assets/Materials/Cuadros.png"); cki.filterMode = FilterMode.Point; cki.SaveAndReimport();
-        var chk = Lamp(Lit2("Meta_cuadros", Color.white, .3f), new Color(.8f, .85f, 1f)); chk.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Materials/Cuadros.png")); chk.SetTextureScale("_BaseMap", new Vector2(6, 1)); EditorUtility.SetDirty(chk);
+        mChk = Lamp(Lit2("Meta_cuadros", Color.white, .3f), new Color(.8f, .85f, 1f)); mChk.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Materials/Cuadros.png")); mChk.SetTextureScale("_BaseMap", new Vector2(6, 1)); EditorUtility.SetDirty(mChk);
+        BuildFeatureAssets();
+
+        circuitRoots.Clear(); int cnt = JetSkiRivals.Race.TrackData.CircuitCount;
+        for (int id = 0; id < cnt; id++)
+        {
+            JetSkiRivals.Race.TrackData.Select(id); var root = BuildOneCircuit(id, host.transform); root.SetActive(id == 0); circuitRoots.Add(root);
+        }
+        JetSkiRivals.Race.TrackData.Select(0); cs.roots = circuitRoots.ToArray();
+    }
+
+    // ---- decorado generado: islas dentro del circuito y rocas fuera (el Caribe conserva su decorado de siempre) ----
+    static float Clearance(Vector3 p) { float best = 1e9f; var pts = JetSkiRivals.Race.TrackData.Pts; for (int i = 0; i < pts.Length; i++) { float dx = pts[i].x - p.x, dz = pts[i].z - p.z; float d = dx * dx + dz * dz; if (d < best) best = d; } return Mathf.Sqrt(best); }
+    static bool InsideLoop(Vector3 p)
+    {
+        var pts = JetSkiRivals.Race.TrackData.Pts; bool inside = false;
+        for (int i = 0, j = pts.Length - 1; i < pts.Length; j = i++) if ((pts[i].z > p.z) != (pts[j].z > p.z) && p.x < (pts[j].x - pts[i].x) * (p.z - pts[i].z) / (pts[j].z - pts[i].z) + pts[i].x) inside = !inside;
+        return inside;
+    }
+    static void Scenery(int id, out System.Collections.Generic.List<Vector4> islands, out System.Collections.Generic.List<Vector3> rocks)
+    {
+        islands = new System.Collections.Generic.List<Vector4>(); rocks = new System.Collections.Generic.List<Vector3>();
+        if (id == 0)
+        {
+            islands.AddRange(new[] { new Vector4(10, 150, 34, 24), new Vector4(-75, 150, 22, 16), new Vector4(100, 150, 26, 18) });
+            rocks.AddRange(new[] { new Vector3(-210, 0, 100), new Vector3(215, 0, 60), new Vector3(40, 0, 300), new Vector3(-110, 0, 285), new Vector3(240, 0, 200), new Vector3(-230, 0, 210) }); return;
+        }
+        JetSkiRivals.Race.TrackData.Bounds2D(out var mn, out var mx); var cand = new System.Collections.Generic.List<(Vector3 p, float clear)>();
+        for (float x = mn.x - 150; x <= mx.x + 150; x += 8) for (float z = mn.y - 150; z <= mx.y + 150; z += 8)
+        {
+            var p = new Vector3(x, 0, z); if (z < 30 || (p - new Vector3(0, 0, 12)).magnitude < 80) continue; float cl = Clearance(p);
+            if (InsideLoop(p) ? cl >= 38f : (cl >= 52f && cl <= 120f)) cand.Add((p, cl));
+        }
+        var inner = cand.FindAll(c => InsideLoop(c.p)); inner.Sort((a, b) => b.clear.CompareTo(a.clear));
+        foreach (var c in inner)
+        {
+            if (islands.Count >= 3) break; bool far = true; foreach (var v in islands) if ((new Vector3(v.x, 0, v.y) - c.p).magnitude < 55f) far = false; if (!far) continue;
+            float rx = Mathf.Clamp(c.clear - 26f, 14f, 30f); islands.Add(new Vector4(c.p.x, c.p.z, rx * 1.15f, rx * .78f));
+        }
+        var outer = cand.FindAll(c => !InsideLoop(c.p)); var rnd = new System.Random(100 + id); var pool = new System.Collections.Generic.List<Vector3>(); foreach (var c in outer) pool.Add(c.p);
+        for (int i = pool.Count - 1; i > 0; i--) { int j = rnd.Next(i + 1); var t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+        foreach (var p in pool) { if (rocks.Count >= 7) break; bool far = true; foreach (var r in rocks) if ((r - p).magnitude < 75f) far = false; if (far) rocks.Add(p); }
+    }
+
+    static GameObject BuildOneCircuit(int id, Transform host)
+    {
+        var root = new GameObject("Circuito_" + JetSkiRivals.Race.TrackData.Names[id]).transform; root.SetParent(host, false);
+        var red = mRed; var green = mGreen; var white = mWhite; var orange = mOrange; var sand = mSand; var grass = mGrass; var trunk = mTrunk; var leaf = mLeaf; var rock = mRock; var chk = mChk;
 
         // boyas de borde
         var pts = JetSkiRivals.Race.TrackData.Pts; var rgt = JetSkiRivals.Race.TrackData.Right; float acc = 0, hw = JetSkiRivals.Race.TrackData.HalfWidth; int nb = 0;
@@ -169,8 +220,8 @@ public static partial class BuildBayScene
                 var tm = tgo.AddComponent<TextMesh>(); tm.text = start ? "META" : g.ToString(); tm.anchor = TextAnchor.MiddleCenter; tm.fontSize = 100; tm.characterSize = start ? .5f : .3f; tm.color = start ? Color.white : new Color(1f, .8f, .3f);
             }
         }
-        // islas dentro del circuito y palmeras
-        var rnd = new System.Random(11); var isl = new[] { new Vector4(10, 150, 34, 24), new Vector4(-75, 150, 22, 16), new Vector4(100, 150, 26, 18) };
+        // islas dentro del circuito, palmeras y rocas
+        Scenery(id, out var isl, out var rks); var rnd = new System.Random(11 + id * 7);
         foreach (var v in isl)
         {
             var c = new Vector3(v.x, 0, v.y);
@@ -180,18 +231,33 @@ public static partial class BuildBayScene
             {
                 float a = (float)rnd.NextDouble() * 6.28f, rr = (float)rnd.NextDouble() * .22f; Vector3 pb = c + new Vector3(Mathf.Cos(a) * v.z * rr, 1.8f, Mathf.Sin(a) * v.w * rr); float h = 4f + (float)rnd.NextDouble() * 2f;
                 var t = Prim(PrimitiveType.Cylinder, root, "Palmera", pb + Vector3.up * h / 2f, new Vector3(.35f, h / 2f, .35f), trunk); t.transform.rotation = Quaternion.Euler((float)rnd.NextDouble() * 12 - 6, 0, (float)rnd.NextDouble() * 12 - 6);
-                for (int L = 0; L < 7; L++) { var lf = Prim(PrimitiveType.Cube, root, "Hoja", pb + Vector3.up * (h + .2f), new Vector3(.5f, .08f, 3.4f), leaf); lf.transform.rotation = Quaternion.Euler(-18, L * 51f, 0); lf.transform.position = pb + Vector3.up * (h + .1f) + lf.transform.forward * 1.5f; }
+                for (int L = 0; L < 7; L++) { var lf = Prim(PrimitiveType.Cube, root, "Hoja", pb + Vector3.up * (h + .2f), new Vector3(.5f, .08f, 3.4f), leaf); lf.transform.rotation = Quaternion.Euler(-18, L * 51f, 0); lf.transform.position = pb + Vector3.up * (h + .2f) + lf.transform.forward * 1.5f; }
             }
         }
-        foreach (var rp in new[] { new Vector3(-210, 0, 100), new Vector3(215, 0, 60), new Vector3(40, 0, 300), new Vector3(-110, 0, 285), new Vector3(240, 0, 200), new Vector3(-230, 0, 210) })
-        { var rk = Prim(PrimitiveType.Sphere, root, "Roca", rp + Vector3.down * 1f, new Vector3(14 + rp.x % 5, 9, 12), rock, true); rk.transform.rotation = Quaternion.Euler(0, rp.x, 0); }
-        BuildFeatures(root, white, orange);
-        Debug.Log($"Circuito: {n} puertas, {nb} boyas de borde, largo {JetSkiRivals.Race.TrackData.Length:F0} m");
+        foreach (var rp in rks)
+        { var rk = Prim(PrimitiveType.Sphere, root, "Roca", rp + Vector3.down * 1f, new Vector3(14 + Mathf.Abs(rp.x % 5), 9, 12), rock, true); rk.transform.rotation = Quaternion.Euler(0, rp.x, 0); }
+        var lhPos = isl.Count > 0 ? new Vector3(isl[0].x, 1.4f, isl[0].y) : new Vector3(10, 1.4f, 150);
+        BuildFeatures(root, white, orange, lhPos);
+        // la parrilla de salida tiene que caer sobre la pista: se comprueba para cada circuito
+        string grid = ""; for (int sl = 0; sl < 4; sl++) { JetSkiRivals.Race.TrackData.GridSlot(sl, out var gpos, out _); int gi = JetSkiRivals.Race.TrackData.NearestGlobal(gpos); grid += $" {JetSkiRivals.Race.TrackData.Lateral(gpos, gi):F1}"; }
+        Debug.Log($"Circuito {JetSkiRivals.Race.TrackData.Names[id]}: {n} puertas, {nb} boyas de borde, largo {JetSkiRivals.Race.TrackData.Length:F0} m, {isl.Count} islas, {rks.Count} rocas, desvío lateral de la parrilla (m):{grid}");
+        return root.gameObject;
     }
 
-    static void Overview(Camera c, string path)
+    /// <summary>Foto aérea de cada circuito (para revisar el trazado, las islas y los extras).</summary>
+    static void CircuitShots(Camera c)
     {
-        c.orthographic = true; c.orthographicSize = 135; c.transform.position = new Vector3(10, 300, 150); c.transform.rotation = Quaternion.Euler(90, 0, 0);
+        for (int id = 0; id < circuitRoots.Count; id++)
+        {
+            for (int k = 0; k < circuitRoots.Count; k++) circuitRoots[k].SetActive(k == id); JetSkiRivals.Race.TrackData.Select(id); JetSkiRivals.Race.TrackData.Bounds2D(out var mn, out var mx);
+            Overview(c, "Assets/../Screenshots/circuito_" + JetSkiRivals.Race.TrackData.Names[id].ToLower() + ".png", new Vector3((mn.x + mx.x) / 2, 300, (mn.y + mx.y) / 2), Mathf.Max((mx.x - mn.x) * .5f / 1.78f, (mx.y - mn.y) * .5f) + 40f);
+        }
+        for (int k = 0; k < circuitRoots.Count; k++) circuitRoots[k].SetActive(k == 0); JetSkiRivals.Race.TrackData.Select(0);
+    }
+
+    static void Overview(Camera c, string path, Vector3 center, float half)
+    {
+        c.orthographic = true; c.orthographicSize = half; c.transform.position = center; c.transform.rotation = Quaternion.Euler(90, 0, 0);
         var rt = new RenderTexture(1600, 900, 24); c.targetTexture = rt; c.Render();
         RenderTexture.active = rt; var t = new Texture2D(1600, 900); t.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); t.Apply();
         File.WriteAllBytes(path, t.EncodeToPNG()); RenderTexture.active = null; c.targetTexture = null; c.orthographic = false;

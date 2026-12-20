@@ -40,28 +40,32 @@ public static partial class BuildBayScene
         t.Apply(); string path = "Assets/Materials/" + file; File.WriteAllBytes(path, t.EncodeToPNG()); AssetDatabase.ImportAsset(path); return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
 
-    static void BuildFeatures(Transform parent, Material white, Material orange)
-    {
-        TrackFeatures.Build(); var root = new GameObject("Extras").transform; root.SetParent(parent, false);
-        void NoStatic(GameObject g) { GameObjectUtility.SetStaticEditorFlags(g, 0); }
+    static Material rampTop, rampSide, rail, padMat, coinMat, barrelMat, ringMat, towerRed, towerWhite, lampGlass; static Mesh railMesh, rampMesh;
 
-        // materiales
+    /// <summary>Materiales y mallas de los extras: se crean una sola vez y los comparten todos los circuitos.</summary>
+    static void BuildFeatureAssets()
+    {
         var stripeTex = MakeTex("Rampa_rayas.png", 64, (x, y) => (((x + y) / 8) % 2 == 0) ? new Color(1f, .5f, .08f) : new Color(.95f, .95f, .92f));
-        var rampTop = Lit2("Rampa_superficie", Color.white, .35f); rampTop.SetTexture("_BaseMap", stripeTex); EditorUtility.SetDirty(rampTop);
-        var rampSide = Lit2("Rampa_costado", new Color(.92f, .93f, .95f), .3f); var rail = Lit2("Rampa_baranda", new Color(.12f, .35f, .75f), .4f);
+        rampTop = Lit2("Rampa_superficie", Color.white, .35f); rampTop.SetTexture("_BaseMap", stripeTex); EditorUtility.SetDirty(rampTop);
+        rampSide = Lit2("Rampa_costado", new Color(.92f, .93f, .95f), .3f); rail = Lit2("Rampa_baranda", new Color(.12f, .35f, .75f), .4f);
         var chevTex = MakeTex("Impulso_flechas.png", 256, (x, y) =>
         {
             float xn = x / 255f, yn = y / 255f; bool edge = Mathf.Min(Mathf.Min(x, y), Mathf.Min(255 - x, 255 - y)) < 7; float t = (yn + Mathf.Abs(xn - .5f) * 1.15f) * 3f; bool band = (t - Mathf.Floor(t)) < .46f;
             return (edge || band) ? new Color(.35f, 1f, 1f) : new Color(.03f, .09f, .16f);
         });
-        var padMat = Lamp(Lit2("Impulso_plataforma", Color.white, .5f), new Color(.2f, .9f, 1f)); padMat.SetTexture("_BaseMap", chevTex); padMat.SetTexture("_EmissionMap", chevTex); EditorUtility.SetDirty(padMat);
-        var coinMat = Lamp(Lit2("Moneda", new Color(1f, .78f, .12f), .8f, .6f), new Color(1f, .7f, .1f));
-        var barrelMat = Lit2("Barril_rojo", new Color(.85f, .12f, .1f), .45f); var ringMat = Lit2("Barril_aro", new Color(.95f, .95f, .95f), .4f);
-        var towerRed = Lit2("Faro_rojo", new Color(.85f, .1f, .1f), .35f); var towerWhite = Lit2("Faro_blanco", new Color(.95f, .95f, .95f), .35f); var lampGlass = Lamp(Lit2("Faro_luz", new Color(1f, .9f, .6f), .9f), new Color(1f, .85f, .4f));
+        padMat = Lamp(Lit2("Impulso_plataforma", Color.white, .5f), new Color(.2f, .9f, 1f)); padMat.SetTexture("_BaseMap", chevTex); padMat.SetTexture("_EmissionMap", chevTex); EditorUtility.SetDirty(padMat);
+        coinMat = Lamp(Lit2("Moneda", new Color(1f, .78f, .12f), .8f, .6f), new Color(1f, .7f, .1f));
+        barrelMat = Lit2("Barril_rojo", new Color(.85f, .12f, .1f), .45f); ringMat = Lit2("Barril_aro", new Color(.95f, .95f, .95f), .4f);
+        towerRed = Lit2("Faro_rojo", new Color(.85f, .1f, .1f), .35f); towerWhite = Lit2("Faro_blanco", new Color(.95f, .95f, .95f), .35f); lampGlass = Lamp(Lit2("Faro_luz", new Color(1f, .9f, .6f), .9f), new Color(1f, .85f, .4f));
+        railMesh = Wedge("Rampa_baranda", TrackFeatures.RampLen, .5f, TrackFeatures.RampH, .55f, -1.2f); rampMesh = Wedge("Rampa", TrackFeatures.RampLen, TrackFeatures.RampWid, TrackFeatures.RampH, 0f, -1.2f);
+    }
+
+    static void BuildFeatures(Transform parent, Material white, Material orange, Vector3 lighthousePos)
+    {
+        TrackFeatures.Build(); var root = new GameObject("Extras").transform; root.SetParent(parent, false);
+        void NoStatic(GameObject g) { GameObjectUtility.SetStaticEditorFlags(g, 0); }
 
         // ---- rampas ----
-        var railMesh = Wedge("Rampa_baranda", TrackFeatures.RampLen, .5f, TrackFeatures.RampH, .55f, -1.2f);
-        var rampMesh = Wedge("Rampa", TrackFeatures.RampLen, TrackFeatures.RampWid, TrackFeatures.RampH, 0f, -1.2f);
         for (int i = 0; i < TrackFeatures.Ramps.Length; i++)
         {
             var q = TrackFeatures.Ramps[i]; var g = new GameObject("Rampa_" + (i + 1)); g.transform.SetParent(root, false); g.transform.SetPositionAndRotation(q.c, Quaternion.LookRotation(q.f, Vector3.up)); g.AddComponent<RampSolid>();
@@ -109,7 +113,7 @@ public static partial class BuildBayScene
         }
 
         // ---- faro en la isla central ----
-        var lh = new GameObject("Faro").transform; lh.SetParent(root, false); Vector3 bp = new Vector3(10, 1.4f, 150);
+        var lh = new GameObject("Faro").transform; lh.SetParent(root, false); Vector3 bp = lighthousePos;
         float[] dia = { 5.0f, 4.5f, 4.0f, 3.6f, 3.2f }; float yy = bp.y;
         for (int k = 0; k < 5; k++) { Prim(PrimitiveType.Cylinder, lh, "Torre", new Vector3(bp.x, yy + 2f, bp.z), new Vector3(dia[k], 2f, dia[k]), k % 2 == 0 ? towerWhite : towerRed); yy += 4f; }
         Prim(PrimitiveType.Cylinder, lh, "Mirador", new Vector3(bp.x, yy + .15f, bp.z), new Vector3(4.8f, .15f, 4.8f), towerRed);
@@ -117,8 +121,8 @@ public static partial class BuildBayScene
         Prim(PrimitiveType.Sphere, lh, "Cupula", new Vector3(bp.x, yy + 2.5f, bp.z), new Vector3(3.2f, 1.7f, 3.2f), towerRed);
 
         var view = root.gameObject.AddComponent<TrackFeaturesView>(); view.coinObjs = coins; view.floaters = floaters.ToArray(); view.floatOffset = offs.ToArray(); view.floatTilt = tilts.ToArray();
-        Debug.Log($"Extras: {TrackFeatures.Ramps.Length} rampas, {TrackFeatures.Pads.Length} plataformas de impulso, {coins.Length} monedas, {TrackFeatures.Barrels.Length} barriles");
-        for (int i = 0; i < TrackFeatures.Ramps.Length; i++) Debug.Log($"  rampa {i + 1}: arco {TrackData.Cum[TrackFeatures.Ramps[i].idx]:F0} m, centro {TrackFeatures.Ramps[i].c}");
+        Debug.Log($"Extras de {TrackData.Names[TrackData.Current]}: {TrackFeatures.Ramps.Length} rampas, {TrackFeatures.Pads.Length} plataformas de impulso, {coins.Length} monedas, {TrackFeatures.Barrels.Length} barriles");
+        for (int i = 0; i < TrackFeatures.Ramps.Length; i++) { int ri = TrackFeatures.Ramps[i].idx; Debug.Log($"  rampa {i + 1}: arco {TrackData.Cum[ri]:F0} m, centro {TrackFeatures.Ramps[i].c}, giro de la pista (-17 m..+40 m): {Vector3.Angle(TrackData.Tan[TrackData.Wrap(ri - 10)], TrackData.Tan[TrackData.Ahead(ri, 40f)]):F1} grados"); }
         for (int i = 0; i < TrackFeatures.Pads.Length; i++) Debug.Log($"  impulso {i + 1}: arco {TrackData.Cum[TrackFeatures.Pads[i].idx]:F0} m, centro {TrackFeatures.Pads[i].c}");
     }
 }

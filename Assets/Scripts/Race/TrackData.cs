@@ -2,19 +2,38 @@ using UnityEngine;
 
 namespace JetSkiRivals.Race
 {
-    /// <summary>Circuito «Caribe»: curva cerrada (Catmull-Rom) con puertas de control. Datos puros y deterministas: anfitrión, clientes, bots y el constructor de escena calculan exactamente lo mismo.</summary>
+    /// <summary>Circuitos: curvas cerradas (Catmull-Rom) con puertas de control. Datos puros y deterministas: anfitrión, clientes, bots y el constructor de escena calculan exactamente lo mismo.
+    /// Todos arrancan en el mismo punto (la línea de salida está frente al muelle); «Select» cambia de circuito y recalcula todo lo que depende de él.</summary>
     public static class TrackData
     {
+        public const int CaribeId = 0, ManglarId = 1, LagunaId = 2, ArrecifeId = 3;
+        public static readonly string[] Names = { "CARIBE", "MANGLAR", "LAGUNA", "ARRECIFE" };
+        public static readonly string[] Style = { "Clásico · equilibrado", "Corto y técnico", "Largo y sinuoso", "Largo y veloz" };
+
         // Puntos de control (x, z). El índice 0 es la línea de salida y meta; la pista se recorre en este orden.
-        public static readonly Vector2[] Ctrl =
+        static readonly Vector2[][] All =
         {
-            new Vector2(-20, 60), new Vector2(45, 62), new Vector2(110, 80), new Vector2(160, 125), new Vector2(170, 190), new Vector2(125, 235), new Vector2(55, 240),
-            new Vector2(0, 205), new Vector2(-55, 225), new Vector2(-120, 200), new Vector2(-150, 140), new Vector2(-120, 85), new Vector2(-72, 64)
+            P(-20, 60, 45, 62, 110, 80, 160, 125, 170, 190, 125, 235, 55, 240, 0, 205, -55, 225, -120, 200, -150, 140, -120, 85, -72, 64),
+            P(-20, 60, 40, 62, 90, 79, 123, 104, 145, 145, 131, 174, 93, 179, 50, 151, 16, 140, -12, 158, -29, 203, -63, 218, -105, 201, -126, 166, -109, 113, -70, 72),
+            P(-20, 60, 50, 62, 123, 51, 161, 91, 221, 131, 223, 182, 214, 235, 173, 313, 128, 319, 96, 281, 99, 214, 92, 169, 60, 140, 5, 144, -55, 160, -117, 153, -136, 105, -116, 77, -72, 64),
+            P(-20, 60, 55, 60, 140, 53, 226, 72, 279, 83, 323, 161, 306, 204, 254, 239, 174, 252, 116, 268, 60, 253, 2, 238, -50, 242, -114, 221, -136, 161, -113, 98, -76, 66),
         };
+        static Vector2[] P(params float[] v) { var r = new Vector2[v.Length / 2]; for (int i = 0; i < r.Length; i++) r[i] = new Vector2(v[i * 2], v[i * 2 + 1]); return r; }
+
+        public static int Current { get; private set; }
+        public static Vector2[] Ctrl => All[Current];
+        public static string Name => Names[Current];
         public const float HalfWidth = 16f;     // mitad del ancho de pista (las boyas laterales están aquí)
         public const float GateHalf = 28f;      // la puerta de control acepta cruces algo fuera de las boyas
         public const float OffTrackStart = 22f; // desde aquí el agua «agarra» y frena
         public const int Samples = 30;          // muestras por tramo
+
+        /// <summary>Cambia de circuito (no hace nada si ya es ese). Invalida los datos derivados (rampas, monedas, cajas de objetos).</summary>
+        public static void Select(int id)
+        {
+            id = Mathf.Clamp(id, 0, All.Length - 1); if (id == Current && built) return;
+            Current = id; built = false; TrackFeatures.Reset(); PowerUps.Reset(); Build();
+        }
 
         public static int GateCount => Ctrl.Length;
         public static Vector3[] Pts, Tan, Right; public static float[] Cum; public static float Length;
@@ -45,7 +64,30 @@ namespace JetSkiRivals.Race
             for (int g = 0; g < n; g++) { GatePos[g] = Pts[g * Samples]; GateFwd[g] = Tan[g * Samples]; GateRight[g] = Right[g * Samples]; }
         }
 
+        static Vector2[][] previews; static float[] lengths;
+        /// <summary>Trazado del circuito «id» muestreado cada ~12 m (sin cambiar el circuito activo): para dibujar las miniaturas del menú.</summary>
+        public static Vector2[] Preview(int id)
+        {
+            id = Mathf.Clamp(id, 0, All.Length - 1); if (previews == null) { previews = new Vector2[All.Length][]; lengths = new float[All.Length]; }
+            if (previews[id] == null)
+            {
+                var c = All[id]; int n = c.Length, per = 12; var l = new Vector2[n * per]; float len = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector2 p0 = c[(i + n - 1) % n], p1 = c[i], p2 = c[(i + 1) % n], p3 = c[(i + 2) % n];
+                    for (int k = 0; k < per; k++) { float t = k / (float)per; l[i * per + k] = 0.5f * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t); }
+                }
+                for (int i = 0; i < l.Length; i++) len += (l[(i + 1) % l.Length] - l[i]).magnitude;
+                previews[id] = l; lengths[id] = len;
+            }
+            return previews[id];
+        }
+        /// <summary>Largo aproximado (m) del circuito «id».</summary>
+        public static float LengthOf(int id) { id = Mathf.Clamp(id, 0, All.Length - 1); Preview(id); return lengths[id]; }
+        public static int GatesOf(int id) => All[Mathf.Clamp(id, 0, All.Length - 1)].Length;
+
         public static int Count { get { Build(); return Pts.Length; } }
+        public static int CircuitCount => All.Length;
         public static int Wrap(int i) { int c = Count; return ((i % c) + c) % c; }
 
         /// <summary>Muestra más cercana a p, buscando alrededor de una pista (hint) para no saltar al otro lado del circuito.</summary>

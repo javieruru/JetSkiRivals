@@ -20,7 +20,7 @@ namespace JetSkiRivals.Net
     /// <summary>Menú LAN provisional (IMGUI, en español): crear sala, buscar, unirme por IP, sala, Listo, iniciar, ping.</summary>
     public partial class LanLobby : MonoBehaviour
     {
-        enum Screen_ { Menu, Solo, Lan, Room, Shop, Settings, Piloto, Controls, Logros, Misiones, Jugar }
+        enum Screen_ { Menu, Solo, Lan, Room, Shop, Settings, Piloto, Controls, Logros, Misiones, Jugar, Copa }
         Screen_ screen = Screen_.Menu;
         string alias, ip = "192.168.0.10", portText = NetProtocol.DefaultGamePort.ToString(), roomName, message = "", hostPrefsKey = "alias";
         int colorPref; LanDiscovery discovery; float nextProbe; bool connecting; float connectDeadline;
@@ -37,6 +37,7 @@ namespace JetSkiRivals.Net
         void Awake()
         {
             alias = PlayerPrefs.GetString(hostPrefsKey, Application.isMobilePlatform ? "Celu" : "Piloto"); pItems = PlayerPrefs.GetInt("items", 0) == 1;
+            SetCircuit(PlayerPrefs.GetInt("circuit", 0));
             Meta.Updater.Create(gameObject);
             colorPref = PlayerPrefs.GetInt("color", 0); roomName = "Sala de " + alias;
             pingSvc = GetComponent<PingService>(); RefreshIps();
@@ -70,13 +71,17 @@ namespace JetSkiRivals.Net
                 if (a[i] == "-autobots" && i + 1 < a.Length) { bots.Mode = a[i + 1] == "fill" ? BotMode.Completar : BotMode.Manual; _autoFill = a[i + 1] == "fill"; if (!_autoFill) _autoBots = int.Parse(a[i + 1]); }
                 if (a[i] == "-shotview" && i + 1 < a.Length) ShotView = a[i + 1];
                 if (a[i] == "-autorematch") _autoRematch = true;
+                if (a[i] == "-circuit" && i + 1 < a.Length) SetCircuit(int.Parse(a[i + 1]), true);   // solo pruebas: circuito 0..3 aunque esté bloqueado
+                if (a[i] == "-unlockall") { for (int c = 0; c < TrackData.CircuitCount; c++) Profile.UnlockCircuit(c); }
+                if (a[i] == "-copa" && i + 1 < a.Length) { Championship.Begin(int.Parse(a[i + 1])); StartCupRace(); }   // solo pruebas: empieza una copa nueva (dificultad 0..3)
+                if (a[i] == "-copanext") { _autoNext = true; }   // solo pruebas: pasa solo a la carrera siguiente de la copa
                 if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9);
                 if (a[i] == "-shot" && i + 2 < a.Length) StartCoroutine(Shot(a[i + 1], float.Parse(a[i + 2])));
                 if (a[i] == "-autoready") AutoReady = true; if (a[i] == "-autostart") AutoStart = true; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-autopilot") PlayerSki.AutoPilot = true;
                 if (a[i] == "-autoquit" && i + 1 < a.Length) Invoke(nameof(Quit), float.Parse(a[i + 1]));
             }
         }
-        static bool AutoReady, AutoStart; static string ShotView = ""; int pLaps = 3; bool pItems; int lastPhaseSeen = -1; bool _autoRematch, _autoFill, _waitGuest; int _autoBots; bool _autoBotsDone;
+        static bool AutoReady, AutoStart; static string ShotView = ""; int pLaps = 3; bool pItems; int lastPhaseSeen = -1; bool _autoRematch, _autoNext, _autoFill, _waitGuest; int _autoBots; bool _autoBotsDone;
         void Quit() { Application.Quit(); }
         void DoRematch() { Log("REVANCHA (motos antes: " + FindObjectsByType<PlayerSki>().Length + ")"); RoomState.Instance.ServerRematch(); Invoke(nameof(LogAfterRematch), 1f); }
         void LogAfterRematch() { Log("REVANCHA hecha (motos: " + FindObjectsByType<PlayerSki>().Length + ")"); }
@@ -137,9 +142,24 @@ namespace JetSkiRivals.Net
             if (NM.IsListening) return;
             practice = true; NM.NetworkConfig.NetworkTransport = spt; pending[NetworkManager.ServerClientId] = Payload();
             if (!NM.StartHost()) { message = "No se pudo iniciar la práctica."; practice = false; NM.NetworkConfig.NetworkTransport = utp; return; }
-            bots.Mode = BotMode.Manual; bots.DefaultDifficulty = pDiff;
-            for (int i = 0; i < nBots; i++) bots.AddBot(pDiff, true);
+            var diff = Championship.Racing ? (BotDifficulty)Championship.Diff : pDiff; bots.Mode = BotMode.Manual; bots.DefaultDifficulty = diff;
+            for (int i = 0; i < nBots; i++) bots.AddBot(diff, true);
             practiceBots = nBots; screen = Screen_.Room; practiceTries = 0; Invoke(nameof(PracticeGo), .15f); Log($"PRACTICA {nBots} bots sin red, power-ups {(pItems && nBots > 0 ? "SÍ" : "NO")}");
+        }
+        int pCircuit;
+        /// <summary>Circuito elegido en el menú (se guarda). «force» salta el bloqueo (solo pruebas).</summary>
+        void SetCircuit(int id, bool force = false)
+        {
+            id = Mathf.Clamp(id, 0, TrackData.CircuitCount - 1); if (!force && !Profile.OwnsCircuit(id)) id = 0;
+            pCircuit = id; World.CircuitSwitch.Preview = id; PlayerPrefs.SetInt("circuit", id);
+        }
+        /// <summary>Arranca la carrera que toca de la copa (contra los 3 bots, sin red).</summary>
+        void StartCupRace() { Championship.Racing = true; pBots = 3; StartPractice(3); }
+        /// <summary>Podio de la copa → siguiente carrera: mismas motos y bots, otro circuito.</summary>
+        void NextCupRace()
+        {
+            var rs = RoomState.Instance; if (rs == null || !NM.IsServer || !Championship.Racing || Championship.Finished || rs.Phase.Value != 3) return;
+            Championship.Advance(); rs.ServerSetCircuit(Championship.CurrentCircuit); podiumCoins = -1; Log($"COPA siguiente carrera {Championship.Round + 1}/{Championship.Rounds}: {TrackData.Names[Championship.CurrentCircuit]}"); rs.ServerRematch();
         }
         int practiceBots;
         int practiceTries; float exitArmedUntil;
@@ -150,7 +170,9 @@ namespace JetSkiRivals.Net
             var rs = RoomState.Instance; bool ready = rs != null && rs.IsSpawned && PlayerSki.Registry.Humans() >= 1 && PlayerSki.Registry.Bots() >= practiceBots;
             if (!ready && ++practiceTries < 80) { Invoke(nameof(PracticeGo), .1f); return; }
             if (rs == null) return;
-            rs.Laps.Value = pLaps; rs.TimeOfDay.Value = World.Settings.Tod; rs.ItemsOn.Value = pItems && practiceBots > 0; rs.ServerStart();
+            bool cup = Championship.Racing;   // la copa: 2 vueltas, sin objetos y el circuito que toca
+            rs.ServerSetCircuit(cup ? Championship.CurrentCircuit : pCircuit);
+            rs.Laps.Value = cup ? Championship.LapsPerRace : pLaps; rs.TimeOfDay.Value = World.Settings.Tod; rs.ItemsOn.Value = pItems && practiceBots > 0 && !cup; rs.ServerStart();
         }
 
         void StartHostInternal(bool _)
@@ -205,7 +227,7 @@ namespace JetSkiRivals.Net
         {
             if (NM.IsServer)
             {
-                if (id == NetworkManager.ServerClientId && RoomState.Instance) { RoomState.Instance.TimeOfDay.Value = World.Settings.Tod; RoomState.Instance.ItemsOn.Value = pItems; }
+                if (id == NetworkManager.ServerClientId && RoomState.Instance) { RoomState.Instance.TimeOfDay.Value = World.Settings.Tod; RoomState.Instance.ItemsOn.Value = pItems; RoomState.Instance.ServerSetCircuit(pCircuit); }
                 var po = NM.ConnectedClients[id].PlayerObject; var ps = po ? po.GetComponent<PlayerSki>() : null;
                 if (ps != null && pending.TryGetValue(id, out var pl))
                 {
@@ -243,8 +265,8 @@ namespace JetSkiRivals.Net
         {
             if (NM.IsListening || connecting) NM.Shutdown();
             CancelInvoke(nameof(PracticeGo)); discovery?.Dispose(); discovery = null; connecting = false; transportUp = false; joinReqs.Clear(); pending.Clear(); pingSvc?.Tracker.Clear();
-            bool wasPractice = practice; practice = false; NM.NetworkConfig.NetworkTransport = utp;
-            screen = wasPractice ? Screen_.Menu : Screen_.Lan; if (keepMessage) message = "";
+            bool wasPractice = practice; practice = false; NM.NetworkConfig.NetworkTransport = utp; bool wasCup = Championship.Racing; Championship.Racing = false;
+            screen = wasPractice ? (wasCup ? Screen_.Copa : Screen_.Menu) : Screen_.Lan; if (keepMessage) message = "";
         }
 
         void Log(string s) { LastTestLog += s + "\n"; Debug.Log("[JSR] " + s); }
@@ -265,6 +287,7 @@ namespace JetSkiRivals.Net
             if (Keyboard.current != null) { if (Keyboard.current.tabKey.wasPressedThisFrame) showScoreboard = !showScoreboard; if (Keyboard.current.escapeKey.wasPressedThisFrame && screen == Screen_.Room) LocalInput.Blocked = !LocalInput.Blocked; }
             if (screen == Screen_.Lan && discovery != null && Time.realtimeSinceStartup > nextProbe) { nextProbe = Time.realtimeSinceStartup + NetProtocol.DiscoveryIntervalSeconds; discovery.Probe_(); }
             if (InSession && NM.IsServer && !practice && !_autoBotsDone && RoomState.Instance != null) { _autoBotsDone = true; if (_autoFill) bots.Rebalance(); else for (int i = 0; i < _autoBots; i++) bots.AddBot(BotDifficulty.Normal); }
+            if (_autoNext && InSession && NM.IsServer && Championship.Racing && RoomState.Instance != null && RoomState.Instance.Phase.Value == 3 && !IsInvoking(nameof(NextCupRace)) && !Championship.Finished) Invoke(nameof(NextCupRace), 4f);
             if (_autoRematch && InSession && NM.IsServer && RoomState.Instance != null && RoomState.Instance.Phase.Value == 3) { _autoRematch = false; Invoke(nameof(DoRematch), 4f); }
             if (InSession && (AutoReady || AutoStart))
             {

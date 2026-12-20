@@ -28,7 +28,7 @@ Material:
     - _Detail: 1
     - _FoamAmount: 0.8
     m_Colors:
-    - _Deep: {r: 0.0040100687, g: 0.030019362, b: 0.08004647, a: 1}
-    - _Shallow: {r: 0.030162642, g: 0.1200697, b: 0.2100426, a: 1}
+    - _Deep: {r: 0, g: 0.26999995, b: 0.41999996, a: 1}
+    - _Shallow: {r: 0.079999976, g: 0.62, b: 0.7, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -2,7 +2,8 @@
 
 Juego arcade de carreras de motos de agua en el Caribe, hecho con **Unity 6** (URP) para **Windows** y **Android**, con multijugador LAN entre los dos sistemas.
 
-- **Carrera por circuito** (Circuito Caribe, 839 m, 1/3/5 vueltas) contra 0–3 bots con 4 dificultades.
+- **Carrera por circuito**: 4 circuitos (**Caribe** 839 m, **Manglar** 737 m corto y técnico, **Laguna** 1094 m sinuoso y **Arrecife** 1127 m veloz), 1/3/5 vueltas, contra 0–3 bots con 4 dificultades. Laguna y Arrecife se desbloquean al correrlos en la Copa. El anfitrión de una sala LAN elige el circuito.
+- **Campeonato · Copa Caribe**: 4 carreras seguidas (una en cada circuito, 2 vueltas) contra Rayo, Coral y Tiburón; puntos 10-6-4-2, tabla acumulada, copa de oro/plata/bronce y gran premio de monedas al final (1.500 al campeón). El avance se guarda; hay 2 logros nuevos (campeón y copa perfecta).
 - **Modo POWER-UPS** (estilo Mario Kart): cajas de objetos en la pista con *impulso*, *torpedo* que persigue, *barril* explosivo, *escudo* y *oleada*.
 - **Rampas**, plataformas de impulso, monedas y barriles flotantes; tienda y garaje; piloto editable; 4 momentos del día.
 - **Multijugador LAN** Windows ↔ Android (misma Wi-Fi): crear sala, buscar salas o unirse por IP.
@@ -11,7 +12,7 @@ Juego arcade de carreras de motos de agua en el Caribe, hecho con **Unity 6** (U
 - **Saltitos por las olas**: a buena velocidad la moto sale despedida un poco al pasar la cresta de una ola, y al caer levanta agua.
 - **Meta automática**: al cruzar la meta la moto frena sola; si ya llegaron todas las personas la carrera termina a los pocos segundos.
 - **Tienda**: mejoras, estilo y **EXTRAS** (multiplicador de monedas hasta x2,0 y color de la estela). **Logros**, **bono diario** con racha, **arranque perfecto** (turbo justo en el «¡YA!»), **A PISTA** (R) y **mirar atrás** (Q).
-- **Menú principal nuevo**: botones inclinados JUGAR / GARAJE / AJUSTES / SALIR, que se manejan con ↑ ↓ y Enter, o con el ratón y el dedo. JUGAR abre CARRERA, MULTIJUGADOR LAN y CONTRARRELOJ.
+- **Menú principal nuevo**: botones inclinados JUGAR / GARAJE / AJUSTES / SALIR, que se manejan con ↑ ↓ y Enter, o con el ratón y el dedo. JUGAR abre CARRERA, CAMPEONATO, MULTIJUGADOR LAN y CONTRARRELOJ.
 - **Misiones diarias y semanales** (3 de cada una, con premio extra por cumplir las 3) para ganar más monedas; se renuevan a medianoche y los lunes.
 - **Ajustes**: 8 calidades gráficas, FPS, distancia de cámara, efectos de cámara y nombres en carrera.
 
