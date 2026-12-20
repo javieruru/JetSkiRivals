@@ -29,7 +29,7 @@ Cada sistema tiene su propio paquete en la *release* de este repositorio, con su
 | Android | `JetSkiRivals-Android.apk` | `manifest-android.json` | la versión (el APK instalado se puede verificar a mano en Ajustes) |
 
 - Si hay una **versión nueva**, aparece una ventana en el centro de la pantalla que no deja tocar nada más: al pulsar **ACTUALIZAR AHORA** se ve una barra con el porcentaje.
-- Si la versión es la misma pero **algún archivo falta o es distinto** (Windows), la ventana dice **HAY ARCHIVOS DISTINTOS** con **REPARAR AHORA** y **MÁS TARDE**.
+- Si la versión es la misma pero **algún archivo falta o es distinto** (Windows), la ventana dice **HAY ARCHIVOS DISTINTOS** con **ACTUALIZAR AHORA** y **MÁS TARDE**.
 - **Windows**: descarga el `.zip`, comprueba el SHA-256, lo descomprime, cierra el juego, copia los archivos y lo vuelve a abrir.
 - **Android**: descarga el APK dentro del juego y abre el instalador de Android (si no puede, abre la descarga en el navegador). El APK nuevo tiene que estar firmado con la misma clave que el instalado.
 - Las compilaciones de desarrollo no comparan archivos al abrir (solo con `-verifyfiles`), y si tu versión es más nueva que la publicada no se compara nada.

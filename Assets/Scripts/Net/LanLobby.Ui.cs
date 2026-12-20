@@ -242,11 +242,11 @@ namespace JetSkiRivals.Net
             UiKit.Label(new Rect(ix, cy, iw, 56), Updater.NewVersion ? "¡HAY UNA VERSIÓN NUEVA!" : "HAY ARCHIVOS DISTINTOS", 46, UiKit.Orange, TextAnchor.MiddleCenter, true, true); cy += 62;
             UiKit.Label(new Rect(ix, cy, iw, 30), Updater.NewVersion ? $"Versión {Updater.LatestVersion}   ·   la tuya es la {Updater.LocalVersion}" : $"{Updater.Differences} archivo(s) no coinciden con la versión {Updater.LatestVersion} de GitHub", 20, UiKit.White, TextAnchor.MiddleCenter, false); cy += 40;
             bool nueva = Updater.NewVersion;
-            string info = android ? "Se descarga el APK y se abre el instalador de Android: tocá «Instalar»." : nueva ? "Se descarga e instala sola: el juego se cierra un momento y se vuelve a abrir." : "Se vuelven a bajar y reparar los archivos: el juego se cierra un momento y se vuelve a abrir.";
-            UiKit.Label(new Rect(ix, cy, iw, 52), info + (nueva ? "\nSi no actualizás, no vas a poder jugar en LAN con los que ya tienen la versión nueva." : "\nSi no lo reparás, el juego puede fallar o no conectar por LAN con otros."), 16, UiKit.Mute, TextAnchor.UpperCenter, false, false, false, true); cy += 70;
+            string info = android ? "Se descarga el APK y se abre el instalador de Android: tocá «Instalar»." : nueva ? "Se descarga e instala sola: el juego se cierra un momento y se vuelve a abrir." : "Se actualizan los archivos: el juego se cierra un momento y se vuelve a abrir.";
+            UiKit.Label(new Rect(ix, cy, iw, 52), info + (nueva ? "\nSi no actualizás, no vas a poder jugar en LAN con los que ya tienen la versión nueva." : "\nSi no actualizás, el juego puede fallar o no conectar por LAN con otros."), 16, UiKit.Mute, TextAnchor.UpperCenter, false, false, false, true); cy += 70;
             if (!started)
             {
-                if (UiKit.Button(new Rect(ix + 40, cy, iw - 80, 74), nueva ? "ACTUALIZAR AHORA" : "REPARAR AHORA", K.Orange, true, 34)) Updater.Apply();
+                if (UiKit.Button(new Rect(ix + 40, cy, iw - 80, 74), "ACTUALIZAR AHORA", K.Orange, true, 34)) Updater.Apply();
                 if (Updater.CanDismiss && UiKit.Button(new Rect(ix + 120, cy + 84, iw - 240, 40), "MÁS TARDE", K.Ghost, true, 16)) Updater.Dismiss();   // solo con la misma versión: una versión nueva no se puede saltear
                 return;
             }
