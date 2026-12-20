@@ -41,8 +41,14 @@ namespace JetSkiRivals.Net
         {
             var rs = RoomState.Instance; if (rs == null) return; TrackData.Build();
             int laps = Mathf.Max(1, rs.Laps.Value), N = TrackData.GateCount; double now = NM.ServerTime.Time;
-            if (LocalInput.LookBack || LocalInput.ForceLookBack) UiKit.Label(new Rect(W / 2 - 130, 92, 260, 26), "◄  MIRANDO ATRÁS", 17, UiKit.Gold, TextAnchor.MiddleCenter, true);
-            else if (me != null) DrawSpeedLines(W, H, me.SpeedKmh, me.TurboOn.Value);
+            if (LocalInput.LookBack || LocalInput.ForceLookBack) UiKit.Label(new Rect(W / 2 - 130, 146, 260, 26), "◄  MIRANDO ATRÁS", 17, UiKit.Gold, TextAnchor.MiddleCenter, true);
+            else if (me != null && Settings.CamFx) DrawSpeedLines(W, H, me.SpeedKmh, me.TurboOn.Value);
+            if (me != null && me.FinishTime.Value < 0f && !(LocalInput.LookBack || LocalInput.ForceLookBack))
+            {
+                // aviso de un rival pegado por detrás (con Q mirás hacia atrás)
+                float near = 99f; foreach (var o in skis) { if (o == null || o == me || o.FinishTime.Value >= 0f) continue; var rel = me.transform.InverseTransformPoint(o.transform.position); if (rel.z < -2f && rel.z > -22f && Mathf.Abs(rel.x) < 7f) near = Mathf.Min(near, -rel.z); }
+                if (near < 99f) UiKit.Label(new Rect(W / 2 - 170, 146, 340, 26), $"¡RIVAL ATRÁS!  {Mathf.RoundToInt(near)} m", 18, Mathf.PingPong(Time.unscaledTime * 3f, 1f) > .5f ? UiKit.Bad : UiKit.Gold, TextAnchor.MiddleCenter, true);
+            }
             var order = new List<PlayerSki>(skis); order.Sort((a, b) => (a.RaceRank.Value == 0 ? 9 : a.RaceRank.Value).CompareTo(b.RaceRank.Value == 0 ? 9 : b.RaceRank.Value));
             // --- posición y clasificación (arriba a la izquierda) ---
             float y = 14;
@@ -67,7 +73,7 @@ namespace JetSkiRivals.Net
                 int gates = me.RaceGates.Value, lapNow = Mathf.Min(laps, gates / N + 1); bool fin = me.FinishTime.Value >= 0;
                 if (hudGates != gates) { if (hudGates >= 0 && !fin) { if (gates / N != hudGates / N) { World.GameAudio.Play(World.GameAudio.Tick, .9f); banner = lapNow == laps ? "¡ÚLTIMA VUELTA!" : $"VUELTA {lapNow}"; bannerCol = new Color(1f, .85f, .2f); bannerUntil = Time.realtimeSinceStartup + 2.2f; } } hudGates = gates; }
                 if (fin && !finSnd) { finSnd = true; World.GameAudio.Play(World.GameAudio.Chime, 1f); } if (!fin) finSnd = false;
-                if (fin) { banner = "¡META!  " + Tm(me.FinishTime.Value); bannerCol = UiKit.Good; bannerUntil = Time.realtimeSinceStartup + .5f; }
+                if (fin) { int rk = me.RaceRank.Value; bool alone = skis.Count <= 1; banner = alone ? "¡META!  " + Tm(me.FinishTime.Value) : rk == 1 ? "¡GANASTE!  " + Tm(me.FinishTime.Value) : $"¡META!  {rk}º puesto"; bannerCol = !alone && rk == 1 ? UiKit.Gold : UiKit.Good; bannerUntil = Time.realtimeSinceStartup + .5f; }
                 UiKit.Pill(new Rect(W / 2 - 150, 12, 300, 74), "", 10); UiKit.Label(new Rect(W / 2 - 150, 12, 300, 38), $"VUELTA {lapNow}/{laps}", 28, UiKit.Gold, TextAnchor.MiddleCenter, true, true);
                 UiKit.Label(new Rect(W / 2 - 150, 46, 300, 36), Tm(fin ? me.FinishTime.Value : (float)Mathf.Max(0, (float)raceT)), 26, UiKit.White, TextAnchor.MiddleCenter);
                 if (Time.realtimeSinceStartup < bannerUntil) UiKit.Label(new Rect(W / 2 - 360, H * .22f, 720, 70), banner, 52, bannerCol, TextAnchor.MiddleCenter, true, true);

@@ -47,9 +47,12 @@ namespace JetSkiRivals.Net
         public float ThrottleNow => IsServer ? ctl.cmd.throttle : (IsOwner && !IsBot ? LocalThrottle : float.NaN);
         public JetSkiController Ctl => ctl;
         public bool IsBot => Platform.Value == PlatformBot;
-        public static bool AutoDrive, AutoPilot;   // solo pruebas automáticas (-autodrive / -autopilot: el anfitrión se conduce con la IA)
+        public static bool AutoDrive, AutoPilot, AutoPerfect; public static float AutoRespawnAt = -1f;   // solo pruebas: -autoperfect (turbo justo en el «¡YA!»), -autorespawn <s>   // solo pruebas automáticas (-autodrive / -autopilot: el anfitrión se conduce con la IA)
         [HideInInspector] public bool skipArrival;
 
+        /// <summary>Servidor: cuándo cruzó la meta (reloj del servidor). Después la moto frena sola y la carrera termina enseguida si ya llegaron todas las personas.</summary>
+        [HideInInspector] public double finishedAtServer;
+        int finIdx = -1; double lastRespawnAt = -99, turboEdgeAt = -99; bool prevTurboCmd, perfectChecked = true;
         JetSkiController ctl; Renderer[] rends; TextMesh label; float nextSend;
         bool arriving; float arriveDeadline;
 
@@ -89,7 +92,7 @@ namespace JetSkiRivals.Net
             Profile.Unpack(Upg.Value, out _, out _, out _, out _, out int fl, out int vs);
             if (sv != null) { sv.Apply(ci); sv.ApplyVest(Profile.VestCol[vs]); sv.ApplyLook(Look.Value); }
             if (loggedLook != Look.Value) { loggedLook = Look.Value; Debug.Log($"[JSR] PILOTO-LOOK {Alias.Value} look={Look.Value} ({(IsServer ? "servidor" : "cliente")})"); }
-            var fx = GetComponent<SkiFx>(); if (fx != null) fx.SetFlameColor(Profile.FlameCol[fl]);
+            var fx = GetComponent<SkiFx>(); if (fx != null) { fx.SetFlameColor(Profile.FlameCol[fl]); fx.SetWakeColor(Profile.WakeCol[Profile.UnpackWake(Upg.Value)]); }
         }
 
         void Update()
@@ -101,7 +104,7 @@ namespace JetSkiRivals.Net
                 label.text = $"{crown}{Alias.Value} {icon}{(Ready.Value ? " ✔ Listo" : "")}";
                 if (Camera.main) label.transform.rotation = Camera.main.transform.rotation;
                 bool mine = IsOwner && !IsBot && NetworkManager.Singleton.LocalClientId == OwnerClientId;
-                var mr = label.GetComponent<MeshRenderer>(); if (mr) mr.enabled = !mine;   // mi propio cartel no tapa la pantalla
+                var mr = label.GetComponent<MeshRenderer>(); if (mr) mr.enabled = !mine && (World.Settings.ShowNames || RoomState.Instance == null || RoomState.Instance.Phase.Value == 0);   // mi propio cartel no tapa la pantalla; en carrera los nombres se pueden apagar en Ajustes
             }
             if (Time.deltaTime > 0) { float v = (transform.position - lastPos).magnitude / Time.deltaTime * 3.6f; SpeedKmh = Mathf.Lerp(SpeedKmh, v > 260f ? SpeedKmh : v, 0.15f); lastPos = transform.position; }
             if (IsServer && Time.time >= nextTurboPub) { nextTurboPub = Time.time + 0.2f; if (Mathf.Abs(TurboLevel.Value - ctl.turboEnergy) > 0.01f) TurboLevel.Value = ctl.turboEnergy; }
@@ -115,11 +118,19 @@ namespace JetSkiRivals.Net
                 if (!on) { e = td = tr = h = 0; }
                 if (ctl.lvEngine != e || ctl.lvTurboDur != td || ctl.lvTurboRec != tr || ctl.lvHandling != h) ctl.SetLevels(e, td, tr, h);
             }
+            if (IsServer && finishedServer && !IsBot && !(AutoPilot && OwnerClientId == NetworkManager.ServerClientId)) ctl.cmd = FinishCmd();   // ya llegó: frena y se queda en la pista sin que tengas que hacer nada
+            if (IsServer && !IsBot && !perfectChecked && RoomState.Instance != null && (RoomState.Instance.Phase.Value == 1 || RoomState.Instance.Phase.Value == 2) && NetworkManager.ServerTime.Time > RoomState.Instance.GoTime.Value + .3)
+            {
+                // ARRANQUE PERFECTO: apretar el turbo (soltado antes) justo en el «¡YA!» da un empujón extra
+                perfectChecked = true; double dtGo = turboEdgeAt - RoomState.Instance.GoTime.Value;
+                if (dtGo > -.5 && dtGo < .3) { ctl.PadBoost(1.6f); PerfectStartRpc(); Debug.Log($"[JSR] ARRANQUE PERFECTO {Alias.Value}"); }
+            }
             if (IsServer && arriving) ArriveUpdate();
             if (!IsOwner || IsBot || (AutoPilot && IsServer)) return;
             var cmd = AutoPilot ? AutoCmd() : LocalInput.Read();
             if (AutoDrive) cmd = new JetSkiController.Cmd { throttle = 1, steer = 0.3f };
             LocalThrottle = cmd.throttle; LocalInput.ConsumeRam();   // sin embestidas en carrera
+            if (LocalInput.ConsumeRespawn() || (AutoRespawnAt > 0 && Time.time > AutoRespawnAt)) { AutoRespawnAt = -1f; RespawnServerRpc(); }   // R / Y / botón A PISTA
             if (LocalInput.ConsumeUse() && Item.Value != 0) UseItemServerRpc();   // usar el objeto (Espacio / E / botón OBJETO)
             if (Time.unscaledTime >= nextSend) { nextSend = Time.unscaledTime + 1f / 30f; SendCmdServerRpc(cmd.throttle, cmd.steer, cmd.turbo); }
         }
@@ -131,7 +142,7 @@ namespace JetSkiRivals.Net
             var rs = RoomState.Instance; if (rs == null || !rs.CanDrive || rs.Phase.Value == 3) return default;
             autoIdx = autoIdx < 0 ? Race.TrackData.NearestGlobal(transform.position) : Race.TrackData.Nearest(transform.position, autoIdx, 40);
             var to = Race.TrackData.Pts[Race.TrackData.Ahead(autoIdx, 16f)] - transform.position; to.y = 0;
-            return new JetSkiController.Cmd { throttle = .92f, steer = Mathf.Clamp(Vector3.SignedAngle(transform.forward, to, Vector3.up) / 30f, -1, 1) };
+            return new JetSkiController.Cmd { throttle = .92f, steer = Mathf.Clamp(Vector3.SignedAngle(transform.forward, to, Vector3.up) / 30f, -1, 1), turbo = AutoPerfect && NetworkManager.ServerTime.Time < rs.GoTime.Value + 1.5 };
         }
 
         /// <summary>Llegada navegando al amarre y frenada (el servidor conduce con las mismas órdenes).</summary>
@@ -152,9 +163,34 @@ namespace JetSkiRivals.Net
         [Rpc(SendTo.Server, Delivery = RpcDelivery.Unreliable)]
         void SendCmdServerRpc(float throttle, float steer, bool turbo)
         {
-            if (arriving) return;
+            if (turbo && !prevTurboCmd) turboEdgeAt = NetworkManager.ServerTime.Time; prevTurboCmd = turbo;   // cuándo se apretó el turbo (arranque perfecto)
+            if (arriving || finishedServer) return;   // llegando al amarre o ya en meta: manda el servidor
             if (!RoomState.Instance || !RoomState.Instance.CanDrive) { ctl.cmd = default; return; }
             ctl.cmd = new JetSkiController.Cmd { throttle = Mathf.Clamp(throttle, -1, 1), steer = Mathf.Clamp(steer, -1, 1), turbo = turbo };
+        }
+
+        /// <summary>Después de la meta: sigue la pista despacio y frena hasta quedar quieta (el jugador no tiene que hacer nada).</summary>
+        JetSkiController.Cmd FinishCmd()
+        {
+            var rb = GetComponent<Rigidbody>(); var P = Race.TrackData.Pts;
+            finIdx = finIdx < 0 ? Race.TrackData.NearestGlobal(transform.position) : Race.TrackData.Nearest(transform.position, finIdx, 40);
+            var to = P[Race.TrackData.Ahead(finIdx, 14f)] - transform.position; to.y = 0;
+            float v = Vector3.Dot(rb.linearVelocity, transform.forward), t = (float)(NetworkManager.ServerTime.Time - finishedAtServer);
+            return new JetSkiController.Cmd { throttle = t < 1.2f ? .4f : v > 4f ? -.6f : 0f, steer = Mathf.Clamp(Vector3.SignedAngle(transform.forward, to, Vector3.up) / 30f, -1, 1) };
+        }
+
+        [Rpc(SendTo.Owner)] void PerfectStartRpc() { if (IsBot) return; Profile.AddPerfect(); World.TrackFeaturesView.Banner("¡ARRANQUE PERFECTO!", new Color(1f, .85f, .2f), 2.2f); }
+
+        /// <summary>«A pista» (R / Y / botón): te devuelve al centro de la pista mirando hacia adelante si te quedaste trabado. Cada 5 s como mucho; el turbo no se recarga.</summary>
+        [Rpc(SendTo.Server)]
+        void RespawnServerRpc()
+        {
+            var rs = RoomState.Instance; double now = NetworkManager.ServerTime.Time;
+            if (rs == null || rs.Phase.Value != 2 || !rs.CanDrive || finishedServer || now - lastRespawnAt < 5.0) return;
+            lastRespawnAt = now; var P = Race.TrackData.Pts; int i = Race.TrackData.Nearest(transform.position, trackIdx, 60);
+            var pos = P[i]; pos.y = 0.4f; var fw = P[Race.TrackData.Ahead(i, 8f)] - P[i]; fw.y = 0; if (fw.sqrMagnitude < .01f) fw = Vector3.forward;
+            float te = ctl.turboEnergy; ServerPlaceAt(pos, Quaternion.LookRotation(fw.normalized)); ctl.turboEnergy = te; ctl.ClearEffects();
+            Debug.Log($"[JSR] A PISTA {Alias.Value}");
         }
 
         /// <summary>Servidor: vuelve a su amarre sin conexión nueva (revancha / volver al muelle).</summary>
@@ -169,7 +205,7 @@ namespace JetSkiRivals.Net
         {
             gatesServer = 0; finishedServer = false; RaceGates.Value = 0; RaceRank.Value = 0; FinishTime.Value = -1f; BestLap.Value = -1f; TurboLevel.Value = 1f; ctl.turboEnergy = 1f;
             Item.Value = 0; Shield.Value = false; Stunned.Value = false; shieldEnd = 0; ctl.ClearEffects();
-            var rs = RoomState.Instance; LapStart.Value = rs ? rs.GoTime.Value : 0; prevRacePos = transform.position; trackIdx = Race.TrackData.NearestGlobal(transform.position);
+            finIdx = -1; finishedAtServer = 0; perfectChecked = false; turboEdgeAt = -99; var rs = RoomState.Instance; LapStart.Value = rs ? rs.GoTime.Value : 0; prevRacePos = transform.position; trackIdx = Race.TrackData.NearestGlobal(transform.position);
         }
 
         /// <summary>Servidor: coloca la moto en su puesto de la parrilla (sin conexión nueva).</summary>

@@ -40,7 +40,7 @@ Shader "JetSkiRivals/Estela"
                 float a = saturate(dens * breakup * IN.color.a * 1.25) * smoothstep(1.0, 0.7, age) * smoothstep(1.0, 0.55, ax);
                 float day = saturate(max(_JSRLightColor.r, max(_JSRLightColor.g, _JSRLightColor.b)) * 0.8);
                 float3 tint = lerp(float3(1, 1, 1), max(_JSRLightColor.rgb, 0.3) * 1.15, 0.35);   // blanca, apenas teñida por la luz (el atardecer no la vuelve naranja)
-                return half4(tint * (0.62 + 0.38 * day), a * 0.92);
+                return half4(tint * (0.62 + 0.38 * day) * IN.color.rgb, a * 0.92);   // color.rgb = color de estela elegido en la tienda (blanco por defecto)
             }
             ENDHLSL
         }

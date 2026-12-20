@@ -16,6 +16,7 @@ namespace JetSkiRivals.Gameplay
         Vector3[] vert = new Vector3[(Max + 2) * 2]; Color32[] col = new Color32[(Max + 2) * 2]; Vector2[] uv = new Vector2[(Max + 2) * 2]; int[] tri = new int[(Max + 1) * 6];
 
         /// <summary>Las fija SkiFx cada fotograma: velocidad 0..1, si está sobre el agua, intensidad extra (turbo, aterrizaje) y si se dibuja.</summary>
+        [HideInInspector] public Color32 tint = new Color32(255, 255, 255, 255);   // color de la estela (tienda)
         [HideInInspector] public float spd01, boost; [HideInInspector] public bool onWater, visible = true; [HideInInspector] public float strengthScale = 1f;
         float lastLand;
 
@@ -66,8 +67,8 @@ namespace JetSkiRivals.Gameplay
                 var a = pos - right * half; var b = pos + right * half;
                 a.y = WaveField.Height(a.x, a.z) + .08f; b.y = WaveField.Height(b.x, b.z) + .08f;
                 byte al = (byte)(Mathf.Clamp01(str) * 255f);
-                vert[vi] = a; uv[vi] = new Vector2(-1f, age01); col[vi] = new Color32(255, 255, 255, al); vi++;
-                vert[vi] = b; uv[vi] = new Vector2(1f, age01); col[vi] = new Color32(255, 255, 255, al); vi++;
+                vert[vi] = a; uv[vi] = new Vector2(-1f, age01); col[vi] = new Color32(tint.r, tint.g, tint.b, al); vi++;
+                vert[vi] = b; uv[vi] = new Vector2(1f, age01); col[vi] = new Color32(tint.r, tint.g, tint.b, al); vi++;
             }
             Put(transform.position - f * 1.1f, r, 0f, 0f, sNow, spd01);
             int count = 1;

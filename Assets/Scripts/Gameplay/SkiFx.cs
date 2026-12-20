@@ -19,12 +19,15 @@ namespace JetSkiRivals.Gameplay
         ParticleSystem drops, puffs, ripples; ParticleSystem.Particle[] dbuf = new ParticleSystem.Particle[420]; WakeRibbon ribbon;
         Light flameLight, headLight; PlayerSki ps; Rigidbody rb; float turboK, flick; static Mesh flatQuad; bool built;
         bool mineCache; float lastMineCheck;
-        Vector3 vel, lastPos; bool posInit; float airT, minVy, accBow, accStern, accSide, accMist; static Material rippleMat;
+        Vector3 vel, lastPos; bool posInit; bool wasFin; float celebT, celebAcc; float airT, minVy, accBow, accStern, accSide, accMist; static Material rippleMat;
         /// <summary>Sacudón de cámara (0..1): lo sube un aterrizaje fuerte de mi moto y lo baja FollowCamera.</summary>
         public static float CamKick;
 
         void Start() { ps = GetComponent<PlayerSki>(); rb = GetComponent<Rigidbody>(); Build(); }
 
+        Color32 wakeTint = new Color32(255, 255, 255, 255);
+        /// <summary>Color de la estela de espuma (elegido en la tienda; viaja por red con las demás mejoras).</summary>
+        public void SetWakeColor(Color c) { wakeTint = c; if (ribbon != null) ribbon.tint = wakeTint; }
         public void SetFlameColor(Color c)
         {
             flameColor = c; if (!built) return;
@@ -169,6 +172,18 @@ namespace JetSkiRivals.Gameplay
             if (!mine) x = Settings.Current.rivalSpray ? x * .6f : 0f; return x;
         }
 
+        /// <summary>Un estallido de fuegos artificiales sobre y delante de la moto: gotas de colores que salen en esfera y caen con gravedad.</summary>
+        void Firework(Vector3 pos, Vector3 fwd, Vector3 right, float qf)
+        {
+            var c = pos + Vector3.up * Random.Range(5f, 9f) + right * Random.Range(-7f, 7f) + fwd * Random.Range(3f, 16f); var col = Color.HSVToRGB(Random.value, .75f, 1f); int n = Mathf.RoundToInt(30 * Mathf.Clamp(qf, .4f, 1.6f));
+            for (int i = 0; i < n; i++)
+            {
+                var d = Random.onUnitSphere; d.y = Mathf.Abs(d.y) * .8f + .1f;
+                drops.Emit(new ParticleSystem.EmitParams { position = c, velocity = d.normalized * Random.Range(3.5f, 8f), startSize = Random.Range(.16f, .28f), startLifetime = Random.Range(1.3f, 2.1f), startColor = Color.Lerp(col, Color.white, Random.value * .35f) }, 1);
+            }
+            Puff(c, Vector3.zero, 1.3f, .35f);
+        }
+
         void Drop(Vector3 p, Vector3 v, float size, float life = 2f)
         { drops.Emit(new ParticleSystem.EmitParams { position = p, velocity = v, startSize = size, startLifetime = life, startColor = new Color(1f, 1f, 1f, Random.Range(.6f, .95f)) }, 1); }
         void Puff(Vector3 p, Vector3 v, float size, float alpha)
@@ -186,10 +201,14 @@ namespace JetSkiRivals.Gameplay
             var vv = (pos - lastPos) / dt; lastPos = pos; if (vv.magnitude < 90f) vel = Vector3.Lerp(vel, vv, 1f - Mathf.Exp(-14f * dt));
             bool mine = IsMine(); float qf = SplashFactor(mine); ribbon.visible = qf > .01f; if (qf <= .01f) { airT = 0; return; }
             var fwd = Flat(transform.forward); var right = new Vector3(fwd.z, 0, -fwd.x);
+            ribbon.tint = wakeTint;
+            // llegada a la meta: fuegos artificiales (más y más tiempo para el ganador)
+            bool fin = ps.FinishTime.Value >= 0f; if (fin && !wasFin) celebT = ps.RaceRank.Value == 1 ? 5.5f : ps.RaceRank.Value <= 3 ? 2.6f : 0f; wasFin = fin;
+            if (celebT > 0f) { celebT -= dt; celebAcc += dt; if (celebAcc > (ps.RaceRank.Value == 1 ? .22f : .4f)) { celebAcc = 0f; Firework(pos, fwd, right, qf); } }
             float wy = WaveField.Height(pos.x, pos.z); bool air = pos.y - wy > 1.0f;
             ribbon.spd01 = spd; ribbon.onWater = !air; ribbon.boost = turboK;
             if (air) { airT += dt; minVy = Mathf.Min(minVy, vel.y); }
-            else { if (airT > .22f) Land(pos, Mathf.Clamp01(-minVy / 12f + airT * .25f), qf, mine); airT = 0f; minVy = 0f; }
+            else { if (airT > .22f) { if (mine && airT > .45f) Meta.Profile.AddJump(); Land(pos, Mathf.Clamp01(-minVy / 12f + airT * .25f), qf, mine); } airT = 0f; minVy = 0f; }
             if (air || spd < .1f) return;
 
             float sp2 = spd * spd;

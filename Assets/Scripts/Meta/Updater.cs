@@ -21,13 +21,16 @@ namespace JetSkiRivals.Meta
     public class Updater : MonoBehaviour
     {
         public const string Owner = "javieruru", Repo = "JetSkiRivals";
-        public static bool Disabled, AutoApply, ForceVerify; public static string UrlOverride, VersionOverride;   // solo pruebas: -noupdate, -updateurl, -updateversion
+        public static bool Disabled, AutoApply, ForceVerify, NoAuto; public static string UrlOverride, VersionOverride;   // solo pruebas: -noupdate, -updateurl, -updateversion, -noautoupdate
         public enum St { Idle, Checking, UpToDate, Available, Downloading, Working, Done, Error }
         public static bool ApplyStarted, Dismissed, NewVersion;   // ApplyStarted: el jugador ya tocó ACTUALIZAR (la ventana central muestra la barra)
         public static bool ModalOn => !Dismissed && (State == St.Available || (ApplyStarted && State != St.Idle && State != St.Checking && State != St.UpToDate));
         /// <summary>«Más tarde»: solo si falló la actualización, o si la versión es la misma y apenas hay archivos distintos (nunca para una versión nueva).</summary>
         public static bool CanDismiss => !ApplyStarted ? (State == St.Available && !NewVersion) : State == St.Error;
         public static void Dismiss() { if (CanDismiss || State == St.Error) { Dismissed = true; ApplyStarted = false; } }
+        /// <summary>Windows con una versión nueva: la ventana cuenta 8 s y actualiza sola (el botón ACTUALIZAR AHORA lo adelanta). Las compilaciones de desarrollo no lo hacen.</summary>
+        public static float AutoAt = -1f; public static bool AutoOn => !NoAuto && !IsAndroid && !Debug.isDebugBuild;
+        static int retries; static bool lastVerify;
         public static St State = St.Idle; public static string Status = ""; public static string LatestVersion = ""; public static float Progress; public static int Differences; public static string ReleaseUrl = "";
 
         [Serializable] class AssetInfo { public string name; public long size; public string browser_download_url; }
@@ -84,16 +87,24 @@ namespace JetSkiRivals.Meta
         IEnumerator CheckCo(bool verify)
         {
             busy = true; State = St.Checking; Status = "Buscando actualizaciones…"; Progress = 0; Differences = 0; pack = null; man = null;
-            string url = UrlOverride ?? $"https://api.github.com/repos/{Owner}/{Repo}/releases/latest"; Release rel = null; string err = null;
-            using (var rq = UnityWebRequest.Get(url))
+            string url = UrlOverride ?? $"https://api.github.com/repos/{Owner}/{Repo}/releases/latest"; Release rel = null; string err = null; long code = 0; lastVerify = verify; AutoAt = -1f;
+            for (int attempt = 0; attempt < 2 && rel == null; attempt++)   // un fallo suelto de red no debe dejar el juego sin revisar: se reintenta una vez
             {
-                rq.SetRequestHeader("User-Agent", "JetSkiRivals"); rq.SetRequestHeader("Accept", "application/vnd.github+json"); rq.timeout = 12; yield return rq.SendWebRequest();
-                if (rq.result != UnityWebRequest.Result.Success) err = rq.responseCode == 404 ? "Todavía no hay versiones publicadas en GitHub." : "No pude consultar GitHub (¿sin internet?).";
-                else { try { rel = JsonUtility.FromJson<Release>(rq.downloadHandler.text); } catch (Exception e) { err = "Respuesta de GitHub ilegible."; Log(e.Message); } }
+                if (attempt > 0) yield return new WaitForSecondsRealtime(1.5f);
+                err = null;
+                using (var rq = UnityWebRequest.Get(url))
+                {
+                    rq.SetRequestHeader("User-Agent", "JetSkiRivals"); rq.SetRequestHeader("Accept", "application/vnd.github+json"); rq.timeout = 12; yield return rq.SendWebRequest(); code = rq.responseCode;
+                    if (rq.result != UnityWebRequest.Result.Success) { err = code == 404 ? "Todavía no hay versiones publicadas en GitHub." : "No pude consultar GitHub (¿sin internet?)."; Log($"consulta fallida: código {code} · {rq.error}"); }
+                    else { try { rel = JsonUtility.FromJson<Release>(rq.downloadHandler.text); } catch (Exception e) { err = "Respuesta de GitHub ilegible."; Log(e.Message); } }
+                }
+                if (code == 404) break;
             }
+            // la API de GitHub tiene límite de consultas por IP (60 por hora): si falla, se lee la versión directo del archivo de la release (sin API, sin límite)
+            if ((rel == null || string.IsNullOrEmpty(rel.tag_name)) && UrlOverride == null && code != 404) { yield return FallbackCo(); if (fbRel != null) { rel = fbRel; err = null; } }
             if (err == null && (rel == null || string.IsNullOrEmpty(rel.tag_name) || rel.assets == null)) err = "GitHub no devolvió una versión válida.";
-            if (err != null) { State = St.Error; Status = err; Log("ERROR " + err); busy = false; yield break; }
-            LatestVersion = rel.tag_name.Trim().TrimStart('v', 'V'); ReleaseUrl = rel.html_url ?? "";
+            if (err != null) { State = St.Error; Status = err; Log("ERROR " + err); busy = false; if (code != 404 && ++retries <= 3) inst.Invoke(nameof(Retry), 25f); yield break; }
+            retries = 0; LatestVersion = rel.tag_name.Trim().TrimStart('v', 'V'); ReleaseUrl = rel.html_url ?? "";
             bool newer = TryVer(LatestVersion, out var rv) && TryVer(LocalVersion, out var lv) && rv > lv; NewVersion = newer; Dismissed = false; ApplyStarted = false;
             Log($"local={LocalVersion} github={LatestVersion} mas_nueva={newer} sistema={(IsAndroid ? "Android" : "Windows")}");
             bool mine = TryVer(LatestVersion, out var rv2) && TryVer(LocalVersion, out var lv2) && lv2 > rv2;   // la tuya es MÁS nueva que la publicada (compilación propia): no hay nada que comparar
@@ -120,6 +131,24 @@ namespace JetSkiRivals.Meta
             if (diff.Count == 0) { State = St.UpToDate; Status = newer ? $"La versión {LatestVersion} tiene exactamente tus mismos archivos: no hace falta actualizar." : $"Versión {LocalVersion} · todos los archivos están correctos."; }
             else { State = St.Available; Status = newer ? $"¡Hay una versión nueva ({LatestVersion})!" : $"Hay {diff.Count} archivo(s) distintos o dañados."; }
             Log($"resultado={State} diferencias={diff.Count} nuevos={NewFiles} bytes={NeedBytes}"); busy = false; if (AutoApply && State == St.Available) Apply();
+        }
+
+        static Release fbRel;
+        void Retry() { if (!busy && State == St.Error && !ApplyStarted) { Log("reintentando la consulta…"); CheckNow(lastVerify); } }
+        /// <summary>Respaldo sin la API de GitHub: baja manifest-*.json de «releases/latest/download» (una redirección, sin límite de consultas), saca la versión de ahí y arma las direcciones del .zip/.apk.</summary>
+        IEnumerator FallbackCo()
+        {
+            fbRel = null;
+            using (var rq = UnityWebRequest.Get($"https://github.com/{Owner}/{Repo}/releases/latest/download/{ManName}"))
+            {
+                rq.SetRequestHeader("User-Agent", "JetSkiRivals"); rq.timeout = 15; yield return rq.SendWebRequest();
+                if (rq.result != UnityWebRequest.Result.Success) { Log($"el respaldo sin API también falló: código {rq.responseCode} · {rq.error}"); yield break; }
+                Manifest m = null; try { m = JsonUtility.FromJson<Manifest>(rq.downloadHandler.text); } catch { }
+                if (m == null || string.IsNullOrEmpty(m.version)) yield break;
+                string tag = "v" + m.version, baseUrl = $"https://github.com/{Owner}/{Repo}/releases/download/{tag}/";
+                fbRel = new Release { tag_name = tag, html_url = $"https://github.com/{Owner}/{Repo}/releases/tag/{tag}", assets = new[] { new AssetInfo { name = PackName, size = m.zipSize, browser_download_url = baseUrl + PackName }, new AssetInfo { name = ManName, size = 0, browser_download_url = baseUrl + ManName } } };
+                Log("usando el respaldo sin API de GitHub: versión " + m.version);
+            }
         }
 
         /// <summary>Archivos que faltan o son distintos a los de la release (en un hilo aparte). Recorre TODA la lista del manifiesto: un archivo nuevo de la versión aparece como «falta».</summary>

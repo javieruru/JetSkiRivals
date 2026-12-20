@@ -27,6 +27,7 @@ namespace JetSkiRivals.Meta
         [Serializable] class Data
         {
             public int coins = StartCoins; public int[] lv = new int[4]; public int flame, vest, ownF = 1, ownV = 1; public int look = PilotLook.Presets[0].look; public int races, wins, podiums; public float bestLap = -1f; public int earned;
+            public int mult, wake, ownW = 1, jumps, perfect, dailyDay = -1, streak, maxStreak, ach;   // multiplicador de monedas, estela, contadores, bono diario y logros cobrados
         }
         static Data d; static Data D { get { if (d == null) Load(); return d; } }
         public static bool Dirty;
@@ -43,6 +44,17 @@ namespace JetSkiRivals.Meta
         public static int Look => PilotLook.Sanitize(D.look); public static void SetLook(int l) { D.look = PilotLook.Sanitize(l); Save(); }
         public static int Flame => D.flame; public static int Vest => D.vest;
         public static int Races => D.races; public static int Wins => D.wins; public static int Podiums => D.podiums; public static int Earned => D.earned; public static float BestLap => D.bestLap;
+        // ---- extras de la tienda: multiplicador de monedas y estela de color ----
+        public static readonly int[] MultCost = { 500, 900, 1500, 2400, 3600 };
+        public static int MultLevel => D.mult; public static float Multiplier(int lv) => 1f + .2f * lv; public static float Multiplier() => Multiplier(D.mult);
+        public static int MultiplierCost() => D.mult >= MaxLv ? -1 : MultCost[D.mult];
+        public static bool BuyMultiplier() { int c = MultiplierCost(); if (c < 0 || D.coins < c) return false; D.coins -= c; D.mult++; Save(); return true; }
+        public static readonly string[] WakeName = { "Blanca", "Celeste", "Dorada", "Rosa", "Verde lima" };
+        public static readonly Color[] WakeCol = { Color.white, new Color(.55f, .88f, 1f), new Color(1f, .85f, .35f), new Color(1f, .6f, .82f), new Color(.7f, 1f, .45f) };
+        public static readonly int[] WakeCost = { 0, 250, 400, 400, 300 };
+        public static int Wake => Mathf.Clamp(D.wake, 0, 4); public static bool OwnsWake(int i) => (D.ownW & (1 << i)) != 0;
+        public static bool BuyWake(int i) { if (OwnsWake(i)) { D.wake = i; Save(); return true; } if (D.coins < WakeCost[i]) return false; D.coins -= WakeCost[i]; D.ownW |= 1 << i; D.wake = i; Save(); return true; }
+
         public static bool OwnsFlame(int i) => (D.ownF & (1 << i)) != 0; public static bool OwnsVest(int i) => (D.ownV & (1 << i)) != 0;
 
         public static int UpgradeCost(int i) { int l = D.lv[i]; return l >= MaxLv ? -1 : cost[l]; }
@@ -53,10 +65,54 @@ namespace JetSkiRivals.Meta
         public static void Give(int coins) { D.coins += coins; D.earned += Mathf.Max(0, coins); Save(); }
 
         // ---- envío por red: motor | turbo dur. | turbo rec. | manejo | llama | chaleco (3 bits cada uno) ----
-        public static int Pack() => Pack(D.lv[0], D.lv[1], D.lv[2], D.lv[3], D.flame, D.vest);
-        public static int Pack(int e, int td, int tr, int h, int fl, int vs) => (e & 7) | (td & 7) << 3 | (tr & 7) << 6 | (h & 7) << 9 | (fl & 7) << 12 | (vs & 7) << 15;
+        public static int Pack() => Pack(D.lv[0], D.lv[1], D.lv[2], D.lv[3], D.flame, D.vest, Wake);
+        public static int Pack(int e, int td, int tr, int h, int fl, int vs, int wk = 0) => (e & 7) | (td & 7) << 3 | (tr & 7) << 6 | (h & 7) << 9 | (fl & 7) << 12 | (vs & 7) << 15 | (wk & 7) << 18;
+        public static int UnpackWake(int p) => Mathf.Min(p >> 18 & 7, 4);   // la estela viaja en los bits 18-20 (versiones viejas no la leen: no pasa nada)
         public static void Unpack(int p, out int e, out int td, out int tr, out int h, out int fl, out int vs)
         { e = Mathf.Min(p & 7, MaxLv); td = Mathf.Min(p >> 3 & 7, MaxLv); tr = Mathf.Min(p >> 6 & 7, MaxLv); h = Mathf.Min(p >> 9 & 7, MaxLv); fl = Mathf.Min(p >> 12 & 7, 4); vs = Mathf.Min(p >> 15 & 7, 4); }
+
+        // ---- bono diario con racha ----
+        static int Today => (int)(DateTime.Now.Date - new DateTime(2020, 1, 1)).TotalDays;
+        public static bool DailyAvailable => D.dailyDay != Today;
+        public static int Streak => D.streak; public static int MaxStreak => D.maxStreak;
+        /// <summary>Monedas del bono de hoy: 100 el primer día y +25 por cada día seguido (hasta 7 días), con el multiplicador de monedas.</summary>
+        public static int DailyAmount() { int st = D.dailyDay == Today - 1 ? D.streak : 0; return Mathf.RoundToInt((100 + 25 * Mathf.Min(st, 6)) * Multiplier()); }
+        public static int ClaimDaily()
+        {
+            if (!DailyAvailable) return 0; int a = DailyAmount(); D.streak = D.dailyDay == Today - 1 ? D.streak + 1 : 1; D.maxStreak = Mathf.Max(D.maxStreak, D.streak); D.dailyDay = Today;
+            D.coins += a; D.earned += a; Save(); return a;
+        }
+
+        // ---- contadores y logros ----
+        public static int Jumps => D.jumps; public static int Perfect => D.perfect;
+        public static void AddJump() { D.jumps++; if (D.jumps % 5 == 0) Save(); }
+        public static void AddPerfect() { D.perfect++; Save(); }
+        public static readonly string[] LogroName = { "Primera carrera", "Primera victoria", "Subí al podio", "Campeón", "Veterano", "Ahorrista", "Vuelta de campeón", "Arranque perfecto", "Saltador", "Constante", "Con estilo", "Al máximo" };
+        public static readonly string[] LogroDesc =
+        {
+            "Terminá una carrera.", "Ganá una carrera contra bots.", "Terminá entre los 3 primeros 5 veces.", "Ganá 10 carreras.", "Corré 25 carreras.", "Ganá 5.000 monedas en total.",
+            "Hacé una vuelta en menos de 35 segundos.", "Apretá el turbo justo en el «¡YA!».", "Hacé 25 saltos.", "Reclamá el bono diario 3 días seguidos.", "Comprá una llama, un chaleco o una estela.", "Subí una mejora (o el multiplicador) al nivel 5."
+        };
+        public static readonly int[] LogroReward = { 50, 100, 150, 400, 250, 300, 200, 100, 150, 120, 100, 300 };
+        public static int LogroCount => LogroName.Length;
+        /// <summary>Avance del logro i: actual y objetivo (los de «sí o no» van 0/1).</summary>
+        public static void LogroProgress(int i, out int cur, out int goal)
+        {
+            switch (i)
+            {
+                case 0: goal = 1; cur = D.races; break; case 1: goal = 1; cur = D.wins; break; case 2: goal = 5; cur = D.podiums; break; case 3: goal = 10; cur = D.wins; break;
+                case 4: goal = 25; cur = D.races; break; case 5: goal = 5000; cur = D.earned; break; case 6: goal = 1; cur = D.bestLap > 0 && D.bestLap < 35f ? 1 : 0; break;
+                case 7: goal = 1; cur = D.perfect; break; case 8: goal = 25; cur = D.jumps; break; case 9: goal = 3; cur = D.maxStreak; break;
+                case 10: goal = 1; cur = (D.ownF > 1 || D.ownV > 1 || D.ownW > 1) ? 1 : 0; break;
+                default: goal = 1; cur = (D.mult >= MaxLv || D.lv[0] >= MaxLv || D.lv[1] >= MaxLv || D.lv[2] >= MaxLv || D.lv[3] >= MaxLv) ? 1 : 0; break;
+            }
+            cur = Mathf.Min(cur, goal);
+        }
+        public static bool LogroDone(int i) { LogroProgress(i, out int c, out int g); return c >= g; }
+        public static bool LogroClaimed(int i) => (D.ach & (1 << i)) != 0;
+        public static bool LogroCanClaim(int i) => LogroDone(i) && !LogroClaimed(i);
+        public static int LogrosToClaim { get { int n = 0; for (int i = 0; i < LogroCount; i++) if (LogroCanClaim(i)) n++; return n; } }
+        public static int ClaimLogro(int i) { if (!LogroCanClaim(i)) return 0; D.ach |= 1 << i; D.coins += LogroReward[i]; D.earned += LogroReward[i]; Save(); return LogroReward[i]; }
 
         // ---- premios ----
         public struct Reward { public int total; public string[] lines; public int[] amounts; public bool recordLap; }
@@ -76,6 +132,7 @@ namespace JetSkiRivals.Meta
             if (!dnf && myBestLap > 0 && (D.bestLap < 0 || myBestLap < D.bestLap - 0.005f)) { if (D.bestLap > 0) Add("Récord personal de vuelta", 60); D.bestLap = myBestLap; record = true; }
             if (pickups > 0) { lines.Add($"Monedas recogidas en el circuito"); amts.Add(pickups); }
             int sum = 0; foreach (var a in amts) sum += a;
+            if (D.mult > 0 && sum > 0) { int bonus = Mathf.RoundToInt(sum * (Multiplier() - 1f)); if (bonus > 0) { lines.Add($"Multiplicador de monedas  x{Multiplier().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}"); amts.Add(bonus); sum += bonus; } }
             D.coins += sum; D.earned += sum; D.races++; if (!dnf && rank == 1 && total > 1) D.wins++; if (!dnf && rank <= 3 && total > 1) D.podiums++; Save();
             Last = new Reward { total = sum, lines = lines.ToArray(), amounts = amts.ToArray(), recordLap = record }; return Last;
         }

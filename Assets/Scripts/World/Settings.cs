@@ -36,6 +36,12 @@ namespace JetSkiRivals.World
         }
         public static int Tod { get { if (TodOverride.HasValue) return TodOverride.Value; if (tod == null) tod = PlayerPrefs.GetInt("hora", 2); return tod.Value; } set { tod = Mathf.Clamp(value, 0, 3); PlayerPrefs.SetInt("hora", tod.Value); PlayerPrefs.Save(); } }
         static bool? fps; public static bool ShowFps { get { if (fps == null) fps = PlayerPrefs.GetInt("fps", 0) == 1; return fps.Value; } set { fps = value; PlayerPrefs.SetInt("fps", value ? 1 : 0); PlayerPrefs.Save(); } }
+        // cámara y vista: distancia (0 cerca · 1 normal · 2 lejos), efectos de cámara (vibración, líneas de velocidad, campo de visión) y nombres sobre las motos
+        public static readonly string[] CamDistNames = { "CERCA", "NORMAL", "LEJOS" };
+        static int? camDist; static bool? camFx, names;
+        public static int CamDist { get { if (camDist == null) camDist = Mathf.Clamp(PlayerPrefs.GetInt("camdist", 1), 0, 2); return camDist.Value; } set { camDist = Mathf.Clamp(value, 0, 2); PlayerPrefs.SetInt("camdist", camDist.Value); PlayerPrefs.Save(); } }
+        public static bool CamFx { get { if (camFx == null) camFx = PlayerPrefs.GetInt("camfx", 1) == 1; return camFx.Value; } set { camFx = value; PlayerPrefs.SetInt("camfx", value ? 1 : 0); PlayerPrefs.Save(); } }
+        public static bool ShowNames { get { if (names == null) names = PlayerPrefs.GetInt("names", 1) == 1; return names.Value; } set { names = value; PlayerPrefs.SetInt("names", value ? 1 : 0); PlayerPrefs.Save(); } }
         public static bool ShowPing { get { if (ping == null) ping = PlayerPrefs.GetInt("ping", 1) == 1; return ping.Value; } set { ping = value; PlayerPrefs.SetInt("ping", value ? 1 : 0); PlayerPrefs.Save(); } }
 
         /// <summary>Un nivel de calidad: resolución interna, sombras, detalle de modelos y texturas, malla del agua, brillo (bloom) y espuma de los rivales.</summary>

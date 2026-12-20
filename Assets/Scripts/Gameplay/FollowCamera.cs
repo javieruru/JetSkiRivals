@@ -1,6 +1,7 @@
 using UnityEngine;
 using JetSkiRivals.Net;
 using JetSkiRivals.Inputs;
+using JetSkiRivals.World;
 namespace JetSkiRivals.Gameplay
 {
     public class FollowCamera : MonoBehaviour
@@ -17,6 +18,7 @@ namespace JetSkiRivals.Gameplay
             var tp = target.position; if (!init) { smoothY = tp.y; init = true; }
             smoothY = Mathf.Lerp(smoothY, tp.y, 1f - Mathf.Exp(-3.5f * Time.deltaTime));
             bool turbo = ps != null && ps.TurboOn.Value; var off = offset + (turbo ? new Vector3(0, .15f, -1.0f) : Vector3.zero);
+            float dm = Settings.CamDist == 0 ? .8f : Settings.CamDist == 2 ? 1.35f : 1f; off = new Vector3(off.x, off.y * Mathf.Lerp(1f, dm, .6f), off.z * dm);   // distancia elegida en Ajustes
             // golpeada y girando: la cámara mantiene el rumbo de antes del golpe (si no, la pantalla entera da vueltas)
             bool stun = ps != null && ps.Stunned.Value; if (!stun) heldYaw = target.eulerAngles.y; var trot = stun ? Quaternion.Euler(0, heldYaw, 0) : target.rotation;
             var anchor = new Vector3(tp.x, smoothY, tp.z);
@@ -32,8 +34,8 @@ namespace JetSkiRivals.Gameplay
             }
             // más velocidad = campo de visión más abierto; a toda velocidad la cámara vibra un poco y un aterrizaje fuerte la sacude (SkiFx.CamKick)
             float sp = ps != null ? Mathf.Clamp01(ps.SpeedKmh / 100f) : 0f;
-            if (cam) { fov = Mathf.Lerp(fov, (turbo ? 72f : 62f) + sp * 7f, 1f - Exp(4f)); cam.fieldOfView = fov; }
-            float amp = Mathf.Max(SkiFx.CamKick, Mathf.Max(0f, sp - .7f) * .35f * (turbo ? 1.4f : 1f)); SkiFx.CamKick = Mathf.MoveTowards(SkiFx.CamKick, 0f, Time.deltaTime * 2.6f);
+            if (cam) { fov = Mathf.Lerp(fov, (turbo ? 72f : 62f) + (Settings.CamFx ? sp * 7f : 0f), 1f - Exp(4f)); cam.fieldOfView = fov; }
+            float amp = Settings.CamFx ? Mathf.Max(SkiFx.CamKick, Mathf.Max(0f, sp - .7f) * .35f * (turbo ? 1.4f : 1f)) : 0f; SkiFx.CamKick = Mathf.MoveTowards(SkiFx.CamKick, 0f, Time.deltaTime * 2.6f);
             if (amp > .005f)
             {
                 float t = Time.time * 38f; var jit = new Vector3(Mathf.PerlinNoise(t, 3.1f) - .5f, Mathf.PerlinNoise(7.7f, t) - .5f, 0f) * 2f;

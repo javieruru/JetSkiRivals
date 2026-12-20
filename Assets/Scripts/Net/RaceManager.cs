@@ -10,7 +10,7 @@ namespace JetSkiRivals.Net
     public class RaceManager : NetworkBehaviour
     {
         public static RaceManager Instance;
-        public const float EndAfterFirst = 25f, HardCap = 480f;     // tras el primero en llegar quedan 25 s; tope de carrera 8 min
+        public const float EndAfterFirst = 25f, HardCap = 480f, QuickEnd = 4.5f;     // tras el primero en llegar quedan 25 s; tope de carrera 8 min
 
         public class Row { public string alias; public int plat, diff; public float time, best; public bool dnf, disc; }
         public static List<Row> Results = new List<Row>();
@@ -69,7 +69,10 @@ namespace JetSkiRivals.Net
             }
             rankT += Time.fixedDeltaTime; if (rankT >= 0.2f) { rankT = 0; UpdateRanks(); }
             bool all = skis.Count > 0; foreach (var s in skis) if (s != null && !s.finishedServer) all = false;
-            if (rs.Phase.Value == 2 && (all || (firstFinishAt >= 0 && now - firstFinishAt > EndAfterFirst) || now - rs.GoTime.Value > HardCap)) EndRace(rs);
+            // si ya llegaron TODAS las personas (aunque falten bots) la carrera termina a los pocos segundos: ganás sin tener que esperar ni frenar
+            int humans = 0; bool humansDone = true; double lastHuman = 0; foreach (var s in skis) if (s != null && !s.IsBot) { humans++; if (!s.finishedServer) humansDone = false; else lastHuman = System.Math.Max(lastHuman, s.finishedAtServer); }
+            bool quick = humans > 0 && humansDone && now - lastHuman > QuickEnd;
+            if (rs.Phase.Value == 2 && (all || quick || (firstFinishAt >= 0 && now - firstFinishAt > EndAfterFirst) || now - rs.GoTime.Value > HardCap)) EndRace(rs);
         }
 
         void CheckGate(PlayerSki s, Vector3 pos, double now, int laps, RoomState rs)
@@ -87,7 +90,7 @@ namespace JetSkiRivals.Net
             s.LapStart.Value = now;
             if (s.gatesServer >= laps * n)
             {
-                s.finishedServer = true; s.FinishTime.Value = (float)(now - rs.GoTime.Value); s.RaceRank.Value = ++finishedCount;
+                s.finishedServer = true; s.finishedAtServer = now; s.FinishTime.Value = (float)(now - rs.GoTime.Value); s.RaceRank.Value = ++finishedCount;
                 if (firstFinishAt < 0) { firstFinishAt = now; rs.NoticeRpc($"¡{s.Alias.Value} ganó la carrera!"); }
             }
         }

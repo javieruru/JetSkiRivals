@@ -9,7 +9,7 @@ namespace JetSkiRivals.Inputs
     /// CLÁSICO (joystick), FLECHAS (gas manual), INCLINAR (volante con el celular), JOYSTICK (arriba acelera, abajo frena) y MITADES (tocar izquierda/derecha).</summary>
     public static class LocalInput
     {
-        public enum Btn { Turbo, Brake, Gas, Left, Right, Item, Back }
+        public enum Btn { Turbo, Brake, Gas, Left, Right, Item, Back, Reset }
         public static readonly string[] SchemeNames = { "CLÁSICO", "FLECHAS", "INCLINAR", "JOYSTICK", "MITADES" };
         public static readonly string[] SchemeInfo =
         {
@@ -41,10 +41,12 @@ namespace JetSkiRivals.Inputs
         struct Pt { public int id; public Vector2 gui, raw; public bool began; }
         static readonly List<Pt> pts = new List<Pt>();
         static int stickFinger = -1; static Vector2 stickOrigin, stickPos;   // coordenadas del sistema de entrada (origen abajo a la izquierda)
-        static readonly bool[] pressed = new bool[8]; static bool pendingUse; static float tiltZero; static bool tiltSensorOn;
+        static readonly bool[] pressed = new bool[8]; static bool pendingUse, pendingReset; static float tiltZero; static bool tiltSensorOn;
         public static Vector2 StickVisualOrigin => stickOrigin; public static Vector2 StickVisualPos => stickPos; public static bool StickActive => stickFinger >= 0;
         public static bool Pressed(Btn b) => pressed[(int)b];
         public static bool ConsumeUse() { bool u = pendingUse; pendingUse = false; return u; }
+        /// <summary>«A pista»: R, Y del mando o el botón del celular (te devuelve al centro de la pista si te trabaste).</summary>
+        public static bool ConsumeRespawn() { bool u = pendingReset; pendingReset = false; return u; }
         static void ResetTouch() { stickFinger = -1; for (int i = 0; i < pressed.Length; i++) pressed[i] = false; }
 
         // ---- distribución de los botones (en píxeles de pantalla, origen arriba a la izquierda) ----
@@ -55,7 +57,7 @@ namespace JetSkiRivals.Inputs
         {
             switch (b)
             {
-                case Btn.Turbo: case Btn.Item: case Btn.Back: return true;
+                case Btn.Turbo: case Btn.Item: case Btn.Back: case Btn.Reset: return true;
                 case Btn.Brake: return sch != 3;
                 case Btn.Gas: case Btn.Left: case Btn.Right: return sch == 1;
             }
@@ -69,6 +71,7 @@ namespace JetSkiRivals.Inputs
             Rect Rl(float x, float y, float w, float h) => new Rect(x * u, y * u, w * u, h * u);
             Rect Rr(float fromRight, float y, float w, float h) => new Rect((rw - fromRight - w) * u, y * u, w * u, h * u);
             if (b == Btn.Back) return sch == 1 ? Rr(390, 440, 100, 100) : Rr(215, 372, 100, 100);   // al lado de OBJETO, sin tapar nada
+            if (b == Btn.Reset) return sch == 1 ? Rr(390, 330, 100, 100) : Rr(215, 262, 100, 100);   // al lado de OBJETO, sin tapar nada
             switch (sch)
             {
                 case 1:   // FLECHAS
@@ -83,7 +86,7 @@ namespace JetSkiRivals.Inputs
         }
         public static Rect Layout(Btn b, int sch) => Layout(b, sch, U, RW);
         public static Rect Layout(Btn b) => Layout(b, Scheme);
-        public static string Label(Btn b) => b == Btn.Turbo ? "TURBO" : b == Btn.Brake ? "FRENO" : b == Btn.Gas ? "GAS" : b == Btn.Left ? "IZQ" : b == Btn.Right ? "DER" : b == Btn.Back ? "ATRÁS" : "OBJETO";
+        public static string Label(Btn b) => b == Btn.Turbo ? "TURBO" : b == Btn.Brake ? "FRENO" : b == Btn.Gas ? "GAS" : b == Btn.Left ? "IZQ" : b == Btn.Right ? "DER" : b == Btn.Back ? "ATRÁS" : b == Btn.Reset ? "A PISTA" : "OBJETO";
 
         // ---- inclinar ----
         static UnityEngine.InputSystem.Accelerometer Accel
@@ -158,8 +161,9 @@ namespace JetSkiRivals.Inputs
                 c.steer = (k.dKey.isPressed || k.rightArrowKey.isPressed ? 1 : 0) - (k.aKey.isPressed || k.leftArrowKey.isPressed ? 1 : 0);
                 c.turbo = k.leftShiftKey.isPressed;
                 if (k.spaceKey.wasPressedThisFrame || k.eKey.wasPressedThisFrame) pendingUse = true;   // usar el objeto (modo power-ups)
+                if (k.rKey.wasPressedThisFrame) pendingReset = true;   // volver a la pista
             }
-            if (g != null) { c.throttle += g.rightTrigger.ReadValue() - g.leftTrigger.ReadValue(); c.steer += g.leftStick.x.ReadValue(); c.turbo |= g.buttonSouth.isPressed; if (g.buttonWest.wasPressedThisFrame || g.rightShoulder.wasPressedThisFrame) pendingUse = true; }
+            if (g != null) { c.throttle += g.rightTrigger.ReadValue() - g.leftTrigger.ReadValue(); c.steer += g.leftStick.x.ReadValue(); c.turbo |= g.buttonSouth.isPressed; if (g.buttonWest.wasPressedThisFrame || g.rightShoulder.wasPressedThisFrame) pendingUse = true; if (g.buttonNorth.wasPressedThisFrame) pendingReset = true; }
 
             bool back = ForceLookBack || (k != null && k.qKey.isPressed) || (g != null && g.leftShoulder.isPressed);
             if (IsTouchDevice) { ReadTouch(ref c); back |= pressed[(int)Btn.Back]; }
@@ -179,7 +183,7 @@ namespace JetSkiRivals.Inputs
                 foreach (Btn b in System.Enum.GetValues(typeof(Btn)))
                 {
                     if (!Has(b, sch) || !Layout(b, sch).Contains(p.gui)) continue;
-                    onBtn = true; pressed[(int)b] = true; if (b == Btn.Item && p.began) pendingUse = true;
+                    onBtn = true; pressed[(int)b] = true; if (b == Btn.Item && p.began) pendingUse = true; if (b == Btn.Reset && p.began) pendingReset = true;
                 }
                 if (onBtn) continue;
                 if (sch == 0 || sch == 3)   // joystick flotante en la mitad izquierda

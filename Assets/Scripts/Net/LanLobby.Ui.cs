@@ -45,6 +45,7 @@ namespace JetSkiRivals.Net
                 case Screen_.Settings: SettingsMenu(W, H); break;
                 case Screen_.Piloto: PilotMenu(W, H); break;
                 case Screen_.Controls: ControlsMenu(W, H); break;
+                case Screen_.Logros: LogrosMenu(W, H); break;
             }
             if (screen == Screen_.Menu || screen == Screen_.Solo) TimePicker(W, H);
         }
@@ -69,12 +70,56 @@ namespace JetSkiRivals.Net
             if (UiKit.Button(new Rect(x, y, w, h), "CONTRARRELOJ", K.Dark, true, 26, "Vos solo contra el reloj")) StartPractice(0); y += h + g;
             if (UiKit.Button(new Rect(x, y, w, h), "TIENDA Y GARAJE", K.Dark, true, 26, "Mejorá motor, turbo y estilo")) { screen = Screen_.Shop; shopFx = 0; } y += h + g;
             if (UiKit.Button(new Rect(x, y, w, h), "MI PILOTO", K.Dark, true, 26, "Elegí un personaje y editá su look")) screen = Screen_.Piloto; y += h + g + 3;
-            float hw = (w - g) / 2;
-            if (UiKit.Button(new Rect(x, y, hw, 46), "AJUSTES", K.Ghost, true, 22)) screen = Screen_.Settings;
-            if (UiKit.Button(new Rect(x + hw + g, y, hw, 46), "SALIR", K.Ghost, true, 22)) Application.Quit();
+            float hw = (w - g * 2) / 3; int nl = Profile.LogrosToClaim;
+            if (UiKit.Button(new Rect(x, y, hw, 46), "AJUSTES", K.Ghost, true, 20)) screen = Screen_.Settings;
+            if (UiKit.Button(new Rect(x + hw + g, y, hw, 46), nl > 0 ? $"LOGROS ({nl})" : "LOGROS", nl > 0 ? K.Orange : K.Ghost, true, 20)) screen = Screen_.Logros;
+            if (UiKit.Button(new Rect(x + (hw + g) * 2, y, hw, 46), "SALIR", K.Ghost, true, 20)) Application.Quit();
+            DailyBonus(W);
             UiKit.Label(new Rect(W - 230, H - 30, 200, 22), "v" + Updater.LocalVersion, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
             UpdateStatusLine(W, H);
             UiKit.Label(new Rect(x + 4, H - 44, 620, 26), $"Piloto: {alias}   ·   Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 16, UiKit.Mute, TextAnchor.MiddleLeft, false);
+        }
+
+        /// <summary>Bono diario con racha (debajo de las monedas): 100 el primer día, +25 por cada día seguido hasta el séptimo; el multiplicador de la tienda también cuenta.</summary>
+        void DailyBonus(float W)
+        {
+            var r = new Rect(W - 250, 76, 226, 46);
+            if (Profile.DailyAvailable)
+            {
+                if (UiKit.Button(r, "BONO DIARIO  +" + Cn(Profile.DailyAmount()) + " ●", K.Orange, true, 17)) { int a = Profile.ClaimDaily(); World.GameAudio.PlayPop(); message = $"¡Bono diario! +{Cn(a)} monedas · racha de {Profile.Streak} día{(Profile.Streak == 1 ? "" : "s")}"; }
+            }
+            else UiKit.Label(r, "Bono diario: volvé mañana  ·  racha " + Profile.Streak, 14, UiKit.Mute, TextAnchor.MiddleRight, false);
+        }
+
+        // ---------------------------------------------------------------- logros
+        void LogrosMenu(float W, float H)
+        {
+            float x = 40, y = 40, w = Mathf.Min(W - 80, 1100), pad = 28; UiKit.Panel(new Rect(x, y, w, H - 80));
+            float ix = x + pad, iw = w - pad * 2, cy = y + 16;
+            UiKit.Label(new Rect(ix, cy, iw, 46), "LOGROS", 38, UiKit.Gold, TextAnchor.MiddleLeft, true, true);
+            UiKit.Label(new Rect(ix + 220, cy + 8, iw - 220, 30), $"Carreras {Profile.Races}   ·   Victorias {Profile.Wins}   ·   Podios {Profile.Podiums}   ·   Saltos {Profile.Jumps}   ·   Mejor vuelta {(Profile.BestLap > 0 ? Tm(Profile.BestLap) : "—")}", 15, UiKit.Mute, TextAnchor.MiddleRight, false); cy += 58;
+            int n = Profile.LogroCount, rows = (n + 1) / 2; float cw = (iw - 14) / 2, ch = 72;
+            for (int i = 0; i < n; i++)
+            {
+                var cr = new Rect(ix + (i % 2) * (cw + 14), cy + (i / 2) * (ch + 6), cw, ch); bool done = Profile.LogroDone(i), claimed = Profile.LogroClaimed(i); Profile.LogroProgress(i, out int cur, out int goal);
+                UiKit.Card(cr, done && !claimed);
+                UiKit.Label(new Rect(cr.x + 14, cr.y + 4, cw - 170, 26), Profile.LogroName[i], 19, claimed ? UiKit.Good : done ? UiKit.Gold : UiKit.White);
+                UiKit.Label(new Rect(cr.x + 14, cr.y + 30, cw - 170, 20), Profile.LogroDesc[i], 12, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                if (goal > 1)
+                {
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        var br0 = new Rect(cr.x + 14, cr.y + 56, cw - 300, 6); var oc = GUI.color; GUI.color = new Color(0, 0, 0, .45f); GUI.DrawTexture(br0, Texture2D.whiteTexture);
+                        GUI.color = claimed ? UiKit.Good : UiKit.Cyan; GUI.DrawTexture(new Rect(br0.x, br0.y, br0.width * Mathf.Clamp01(cur / (float)goal), br0.height), Texture2D.whiteTexture); GUI.color = oc;
+                    }
+                    UiKit.Label(new Rect(cr.x + cw - 280, cr.y + 49, 156, 20), cur + " / " + goal, 12, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                }
+                var br = new Rect(cr.xMax - 118, cr.y + 12, 106, 48);
+                if (claimed) UiKit.Button(br, "LISTO", K.Ghost, false, 18);
+                else if (done) { if (UiKit.Button(br, "+" + Profile.LogroReward[i] + " ●", K.Orange, true, 20, "RECLAMAR")) { int a = Profile.ClaimLogro(i); World.GameAudio.PlayPop(); message = $"¡Logro «{Profile.LogroName[i]}»! +{a} monedas"; } }
+                else UiKit.Button(br, "+" + Profile.LogroReward[i] + " ●", K.Dark, false, 18);
+            }
+            if (UiKit.Button(new Rect(ix, y + H - 80 - 62, 200, 46), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Menu;
         }
 
         /// <summary>Línea chica abajo a la derecha del menú: se ve que el juego revisa la versión y los archivos al abrir (y el resultado).</summary>
@@ -168,7 +213,7 @@ namespace JetSkiRivals.Net
             float x = 40, y = 40, w = 620, pad = 28; UiKit.Panel(new Rect(x, y, w, H - 80));
             float ix = x + pad, iw = w - pad * 2, cy = y + 22;
             UiKit.Label(new Rect(ix, cy, iw, 46), "TIENDA Y GARAJE", 36, UiKit.Orange, TextAnchor.MiddleLeft, true, true); cy += 50;
-            shopTab = UiKit.Seg(new Rect(ix, cy, iw, 48), new[] { "MEJORAS", "ESTILO" }, shopTab, 21); cy += 58;
+            shopTab = UiKit.Seg(new Rect(ix, cy, iw, 48), new[] { "MEJORAS", "ESTILO", "EXTRAS" }, shopTab, 21); cy += 58;
             if (shopTab == 0)
             {
                 for (int i = 0; i < 4; i++)
@@ -184,6 +229,30 @@ namespace JetSkiRivals.Net
                     { if (Buy(Profile.BuyUpgrade(i), false)) message = $"¡{Profile.UpgName[i]} nivel {Profile.Level(i)}!"; else message = $"Te faltan {Cn(cost - Profile.Coins)} monedas. ¡Ganá carreras!"; }
                     cy += 104;
                 }
+            }
+            else if (shopTab == 2)
+            {
+                // ---- multiplicador de monedas ----
+                int ml = Profile.MultLevel, mc = Profile.MultiplierCost(); var cr = new Rect(ix, cy, iw, 98); UiKit.Card(cr, false);
+                UiKit.Label(new Rect(cr.x + 18, cr.y + 5, 360, 30), "Multiplicador de monedas", 23, UiKit.White);
+                UiKit.Label(new Rect(cr.x + 18, cr.y + 33, iw - 190, 20), "Cada carrera y cada bono diario dan un 20 % más por nivel.", 13, UiKit.Mute, TextAnchor.MiddleLeft, false);
+                UiKit.Pips(new Rect(cr.x + 18, cr.y + 58, 170, 9), ml, Profile.MaxLv, UiKit.Gold);
+                UiKit.Label(new Rect(cr.x + 18, cr.y + 70, iw - 190, 22), "x" + Profile.Multiplier(ml).ToString("0.0") + (ml < Profile.MaxLv ? "  →  x" + Profile.Multiplier(ml + 1).ToString("0.0") : "  ·  NIVEL MÁXIMO"), 15, ml < Profile.MaxLv ? UiKit.Good : UiKit.Gold, TextAnchor.MiddleLeft, true);
+                var mb = new Rect(cr.xMax - 164, cr.y + 19, 148, 60);
+                if (mc < 0) UiKit.Button(mb, "MÁXIMO", K.Ghost, false, 20);
+                else if (UiKit.Button(mb, Cn(mc) + " ●", Profile.Coins >= mc ? K.Orange : K.Dark, true, 24, "COMPRAR"))
+                { if (Buy(Profile.BuyMultiplier(), false)) message = $"¡Multiplicador x{Profile.Multiplier().ToString("0.0")}!"; else message = $"Te faltan {Cn(mc - Profile.Coins)} monedas. ¡Ganá carreras!"; }
+                cy += 108;
+                // ---- estela de espuma ----
+                UiKit.Label(new Rect(ix, cy, iw, 24), "COLOR DE LA ESTELA DE ESPUMA", 15, UiKit.Mute); cy += 26;
+                float ww = (iw - 4 * 10) / 5; for (int i = 0; i < 5; i++)
+                {
+                    var r = new Rect(ix + i * (ww + 10), cy, ww, 54); bool own = Profile.OwnsWake(i); UiKit.Swatch(r, Profile.WakeCol[i], Profile.Wake == i, own);
+                    if (GUI.Button(r, GUIContent.none, GUIStyle.none)) { if (Buy(Profile.BuyWake(i), own)) message = own ? "Estela: " + Profile.WakeName[i] : "¡Compraste la estela " + Profile.WakeName[i] + "!"; else message = $"Te faltan {Cn(Profile.WakeCost[i] - Profile.Coins)} monedas."; }
+                    UiKit.Label(new Rect(r.x - 6, r.yMax + 2, r.width + 12, 22), own ? (Profile.Wake == i ? "EQUIPADA" : "TENÉS") : Cn(Profile.WakeCost[i]) + " ●", 13, own ? UiKit.Good : UiKit.Gold, TextAnchor.MiddleCenter);
+                }
+                cy += 96;
+                UiKit.Label(new Rect(ix, cy, iw, 60), "La estela blanca que dejás en el agua se ve del color que elijas, también para los demás jugadores.", 14, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true);
             }
             else
             {
@@ -222,7 +291,7 @@ namespace JetSkiRivals.Net
             float tw = (iw - 28) / 3;
             UiKit.Label(new Rect(ix, cy, tw, 22), "PING", 15, UiKit.Mute); UiKit.Label(new Rect(ix + tw + 14, cy, tw, 22), "FPS", 15, UiKit.Mute); UiKit.Label(new Rect(ix + (tw + 14) * 2, cy, tw, 22), "SONIDO", 15, UiKit.Mute); cy += 24;
             showPingHud = UiKit.Seg(new Rect(ix, cy, tw, 50), new[] { "NO", "SÍ" }, showPingHud ? 1 : 0, 21) == 1; Settings.ShowPing = showPingHud;
-            Settings.ShowFps = UiKit.Seg(new Rect(ix + tw + 14, cy, tw, 50), new[] { "NO", "SÍ" }, Settings.ShowFps ? 1 : 0, 21) == 1;
+            { bool v = UiKit.Seg(new Rect(ix + tw + 14, cy, tw, 50), new[] { "NO", "SÍ" }, Settings.ShowFps ? 1 : 0, 21) == 1; if (v != Settings.ShowFps) Settings.ShowFps = v; }
             bool snd = UiKit.Seg(new Rect(ix + (tw + 14) * 2, cy, tw, 50), new[] { "NO", "SÍ" }, GameAudio.Enabled ? 1 : 0, 21) == 1; if (snd != GameAudio.Enabled) GameAudio.Enabled = snd; cy += 58;
             UiKit.Label(new Rect(ix, cy, iw, 22), "MÚSICA", 15, UiKit.Mute); cy += 24; int ml = UiKit.Seg(new Rect(ix, cy, iw, 50), new[] { "NO", "BAJA", "MEDIA", "ALTA" }, GameMusic.Level, 20); if (ml != GameMusic.Level) GameMusic.Level = ml; cy += 58;
             UiKit.Label(new Rect(ix, cy, iw, 22), "PROGRESO", 15, UiKit.Mute); cy += 24;
@@ -237,7 +306,14 @@ namespace JetSkiRivals.Net
             var card = new Rect(rx, ry, rw, 104); UiKit.Card(card, false);
             UiKit.Label(new Rect(card.x + 16, card.y + 6, rw - 32, 30), LocalInput.SchemeNames[LocalInput.Scheme], 24, UiKit.Cyan);
             UiKit.Label(new Rect(card.x + 16, card.y + 38, rw - 32, 62), LocalInput.SchemeInfo[LocalInput.Scheme], 14, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true); ry += 112;
-            if (UiKit.Button(new Rect(rx, ry, rw, 54), "ELEGIR Y PROBAR CONTROLES", K.Primary, true, 21)) screen = Screen_.Controls; ry += 80;
+            if (UiKit.Button(new Rect(rx, ry, rw, 54), "ELEGIR Y PROBAR CONTROLES", K.Primary, true, 21)) screen = Screen_.Controls; ry += 70;
+            UiKit.Label(new Rect(rx, ry, rw, 22), "CÁMARA", 15, UiKit.Mute); ry += 24;
+            { int cd = UiKit.Seg(new Rect(rx, ry, rw, 50), Settings.CamDistNames, Settings.CamDist, 20); if (cd != Settings.CamDist) Settings.CamDist = cd; } ry += 58;
+            float hw2 = (rw - 14) / 2;
+            UiKit.Label(new Rect(rx, ry, hw2, 22), "EFECTOS DE CÁMARA", 15, UiKit.Mute); UiKit.Label(new Rect(rx + hw2 + 14, ry, hw2, 22), "NOMBRES EN CARRERA", 15, UiKit.Mute); ry += 24;
+            { bool v = UiKit.Seg(new Rect(rx, ry, hw2, 50), new[] { "NO", "SÍ" }, Settings.CamFx ? 1 : 0, 21) == 1; if (v != Settings.CamFx) Settings.CamFx = v; }
+            { bool v = UiKit.Seg(new Rect(rx + hw2 + 14, ry, hw2, 50), new[] { "NO", "SÍ" }, Settings.ShowNames ? 1 : 0, 21) == 1; if (v != Settings.ShowNames) Settings.ShowNames = v; } ry += 58;
+            UiKit.Label(new Rect(rx, ry, rw, 44), "Efectos: vibración a toda velocidad, líneas de velocidad y campo de visión que se abre.", 13, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true);
         }
 
         /// <summary>Calidad gráfica: ◄ nombre ► y debajo los 8 niveles (se puede tocar cualquiera). Desde MUY PATATA (celulares viejos) hasta MUY ULTRA (PC muy potente).</summary>
@@ -274,6 +350,12 @@ namespace JetSkiRivals.Net
             if (!started)
             {
                 if (UiKit.Button(new Rect(ix + 40, cy, iw - 80, 74), "ACTUALIZAR AHORA", K.Orange, true, 34)) Updater.Apply();
+                if (Updater.AutoOn && nueva)
+                {
+                    if (Updater.AutoAt < 0f) Updater.AutoAt = Time.unscaledTime + 8f; float left = Updater.AutoAt - Time.unscaledTime;
+                    UiKit.Label(new Rect(ix, cy + 82, iw, 28), $"Se actualiza sola en {Mathf.Max(0, Mathf.CeilToInt(left))} s…", 18, UiKit.Gold, TextAnchor.MiddleCenter, true);
+                    if (left <= 0f) Updater.Apply();
+                }
                 if (Updater.CanDismiss && UiKit.Button(new Rect(ix + 120, cy + 84, iw - 240, 40), "MÁS TARDE", K.Ghost, true, 16)) Updater.Dismiss();   // solo con la misma versión: una versión nueva no se puede saltear
                 return;
             }

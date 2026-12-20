@@ -45,6 +45,7 @@ namespace JetSkiRivals.Bots
             if (room == null || room.Phase.Value != 2 && !(room.Phase.Value == 1 && room.CanDrive)) { ctl.cmd = default; idxInit = false; stuckT = 0; return; }
             if (!room.CanDrive || room.Phase.Value == 3) { ctl.cmd = default; return; }
             Vector3 pos = transform.position; float speed = Vector3.Dot(rb.linearVelocity, transform.forward);
+            if (ski.finishedServer) { ctl.cmd = new JetSkiController.Cmd { throttle = speed > 4f ? -.6f : 0f }; return; }   // ya llegó a la meta: frena y espera
 
             if (Time.time < reverseUntil) { ctl.cmd = new JetSkiController.Cmd { throttle = -1, steer = reverseSteer }; return; }
             bool directed = RaceDrive();
