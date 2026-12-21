@@ -71,7 +71,7 @@ namespace JetSkiRivals.Bots
                 }
                 steerCmd = s; thr = profile.maxThrottle * raceThr * (Mathf.Abs(steerCmd) > .85f ? .8f : 1f);
             }
-            ctl.cmd = new JetSkiController.Cmd { throttle = thr, steer = steerCmd, turbo = turboNow };
+            ctl.cmd = new JetSkiController.Cmd { throttle = thr, steer = steerCmd, turbo = turboNow || (PlayerSki.AutoTurboHold && !ski.IsBot && Time.time % 16f < 12f) };   // -autoturboholdr: 12 s apretado, 4 s suelto
             if (PlayerSki.AutoPilot && !ski.IsBot && Time.time >= dbgT) { dbgT = Time.time + 1f; Debug.Log($"[JSR] PILOTO idx={idx} pos={pos:F1} vel={speed:F1} thr={thr:F2} steer={steerCmd:F2} stuck={stuckT:F2} wp={waypoint:F0} sharp={raceThr:F2}"); }
         }
         float dbgT;
@@ -92,6 +92,12 @@ namespace JetSkiRivals.Bots
                 case 3: use = behind != null && dBehind < 38f; break;          // barril: si lo siguen de cerca
                 case 4: use = true; break;                                     // escudo
                 case 5: use = rank > 1; break;                                 // oleada
+                case 6: use = ctl.turboEnergy < .45f; break;                   // recarga: cuando ya gastó el turbo
+                case 7: use = lastSharp < .15f; break;                         // turbo infinito: en recta
+                case 8: case 9: case 13: case 14: use = ahead != null && dAhead < 120f; break;   // ceguera, sordera, ancla y mareo: si hay alguien adelante
+                case 10: case 11: use = rank > 1; break;                       // básico y rayo: si no va primero
+                case 12: use = true; break;                                    // monedas
+                case 15: use = behind != null && dBehind < 45f; break;         // 3 barriles: si lo siguen
             }
             if (Time.time > itemUseAt + 7f) use = true;                       // no acumular objetos
             if (use) pm.ServerUse(ski);

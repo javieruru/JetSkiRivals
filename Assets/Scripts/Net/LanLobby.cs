@@ -37,7 +37,7 @@ namespace JetSkiRivals.Net
 
         void Awake()
         {
-            alias = PlayerPrefs.GetString(hostPrefsKey, Application.isMobilePlatform ? "Celu" : "Piloto"); pItems = PlayerPrefs.GetInt("items", 0) == 1;
+            alias = PlayerPrefs.GetString(hostPrefsKey, Application.isMobilePlatform ? "Celu" : "Piloto"); pMode = PlayerPrefs.GetInt("mode", PlayerPrefs.GetInt("items", 0) == 1 ? 2 : 0); pMask = PlayerPrefs.GetInt("pumask", PowerUps.AllMask); if (PowerUps.CountOn(pMask) == 0) pMask = PowerUps.AllMask;
             SetCircuit(PlayerPrefs.GetInt("circuit", 0));
             Meta.Updater.Create(gameObject);
             colorPref = PlayerPrefs.GetInt("color", 0); roomName = "Sala de " + alias;
@@ -54,7 +54,7 @@ namespace JetSkiRivals.Net
             NM.OnClientConnectedCallback += OnConnected; NM.OnClientDisconnectCallback += OnDisconnected;
             // Automatización de pruebas: -autohost | -autojoin <ip> | -simdelay <ms> | -autoquit <s> | -alias <x>
             var a = Environment.GetCommandLineArgs();
-            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-lookback") LocalInput.ForceLookBack = true; if (a[i] == "-noautoupdate") Updater.NoAuto = true; if (a[i] == "-autoperfect") PlayerSki.AutoPerfect = true; if (a[i] == "-autorespawn" && i + 1 < a.Length) PlayerSki.AutoRespawnAt = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pItems = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-autoaccept") AutoAccept = true; if (a[i] == "-autoreject") AutoReject = true; if (a[i] == "-decidedelay" && i + 1 < a.Length) autoDecideDelay = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-verifyfiles") Meta.Updater.ForceVerify = true; if (a[i] == "-fps") World.Settings.ShowFps = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
+            for (int i = 0; i < a.Length; i++) { if (a[i] == "-preset" && i + 1 < a.Length) Profile.SetLook(PilotLook.Presets[int.Parse(a[i + 1]) % PilotLook.Presets.Length].look); if (a[i] == "-look" && i + 1 < a.Length) Profile.SetLook(int.Parse(a[i + 1])); if (a[i] == "-alias" && i + 1 < a.Length) alias = a[i + 1]; if (a[i] == "-autodrive") PlayerSki.AutoDrive = true; if (a[i] == "-lookback") LocalInput.ForceLookBack = true; if (a[i] == "-noautoupdate") Updater.NoAuto = true; if (a[i] == "-autoperfect") PlayerSki.AutoPerfect = true; if (a[i] == "-autorespawn" && i + 1 < a.Length) PlayerSki.AutoRespawnAt = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-autopilot") PlayerSki.AutoPilot = true; if (a[i] == "-waitguest") _waitGuest = true; if (a[i] == "-tod" && i + 1 < a.Length) World.Settings.TodOverride = int.Parse(a[i + 1]); if (a[i] == "-laps" && i + 1 < a.Length) pLaps = Mathf.Clamp(int.Parse(a[i + 1]), 1, 9); if (a[i] == "-items") pMode = 2; if (a[i] == "-autoturbohold") { PlayerSki.AutoTurboHold = true; Gameplay.JetSkiController.LogTurbo = true; } if (a[i] == "-mode" && i + 1 < a.Length) pMode = Mathf.Clamp(int.Parse(a[i + 1]), 0, 2); if (a[i] == "-pumask" && i + 1 < a.Length) pMask = int.Parse(a[i + 1]) & PowerUps.AllMask; if (a[i] == "-pupick") puPick = true; if (a[i] == "-touchui") { LocalInput.ForceTouch = true; UI.UiKit.ForceScreenKeys = true; } if (a[i] == "-controls" && i + 1 < a.Length) LocalInput.Scheme = int.Parse(a[i + 1]); if (a[i] == "-quality" && i + 1 < a.Length) World.Settings.Quality = int.Parse(a[i + 1]); if (a[i] == "-openfield") UI.UiKit.TestAutoOpen = true; if (a[i] == "-autoapply") Meta.Updater.AutoApply = true; if (a[i] == "-noupdate") Meta.Updater.Disabled = true; if (a[i] == "-autoaccept") AutoAccept = true; if (a[i] == "-autoreject") AutoReject = true; if (a[i] == "-decidedelay" && i + 1 < a.Length) autoDecideDelay = float.Parse(a[i + 1], System.Globalization.CultureInfo.InvariantCulture); if (a[i] == "-verifyfiles") Meta.Updater.ForceVerify = true; if (a[i] == "-fps") World.Settings.ShowFps = true; if (a[i] == "-updateurl" && i + 1 < a.Length) Meta.Updater.UrlOverride = a[i + 1]; if (a[i] == "-updateversion" && i + 1 < a.Length) Meta.Updater.VersionOverride = a[i + 1]; }   // banderas que deben estar listas antes de crear la sala
             for (int i = 0; i < a.Length; i++)
             {
                 if (a[i] == "-screen" && i + 1 < a.Length) { if (System.Enum.TryParse(a[i + 1], true, out Screen_ sc)) screen = sc; if (screen == Screen_.Lan) OpenLan(); if (screen == Screen_.PadEdit) OpenPadEdit(LocalInput.Scheme, Screen_.Settings); }   // solo pruebas: abrir una pantalla
@@ -89,7 +89,7 @@ namespace JetSkiRivals.Net
                 if (a[i] == "-autoquit" && i + 1 < a.Length) Invoke(nameof(Quit), float.Parse(a[i + 1]));
             }
         }
-        static bool AutoReady, AutoStart; static string ShotView = ""; int pLaps = 3; bool pItems; int lastPhaseSeen = -1; bool _autoRematch, _autoNext, _autoFill, _waitGuest; float _againAt = -1f; int _againBots, _againCircuit = -1; int _autoBots; bool _autoBotsDone;
+        static bool AutoReady, AutoStart; static string ShotView = ""; int pLaps = 3; int pMode, pMask = PowerUps.AllMask; bool puPick; int lastPhaseSeen = -1; bool _autoRematch, _autoNext, _autoFill, _waitGuest; float _againAt = -1f; int _againBots, _againCircuit = -1; int _autoBots; bool _autoBotsDone;
         void Quit() { Application.Quit(); }
         void DoRematch() { Log("REVANCHA (motos antes: " + FindObjectsByType<PlayerSki>().Length + ")"); RoomState.Instance.ServerRematch(); Invoke(nameof(LogAfterRematch), 1f); }
         void LogAfterRematch() { Log("REVANCHA hecha (motos: " + FindObjectsByType<PlayerSki>().Length + ")"); }
@@ -152,7 +152,7 @@ namespace JetSkiRivals.Net
             if (!NM.StartHost()) { message = "No se pudo iniciar la práctica."; practice = false; PlayerSki.GridSpawn = false; NM.NetworkConfig.NetworkTransport = utp; return; }
             var diff = Championship.Racing ? (BotDifficulty)Championship.Diff : pDiff; bots.Mode = BotMode.Manual; bots.DefaultDifficulty = diff;
             for (int i = 0; i < nBots; i++) bots.AddBot(diff, true);
-            practiceBots = nBots; screen = Screen_.Room; practiceTries = 0; Invoke(nameof(PracticeGo), .15f); Log($"PRACTICA {nBots} bots sin red, power-ups {(pItems && nBots > 0 ? "SÍ" : "NO")}");
+            practiceBots = nBots; screen = Screen_.Room; practiceTries = 0; Invoke(nameof(PracticeGo), .15f); Log($"PRACTICA {nBots} bots sin red, modo {(nBots > 0 ? new[] { "NORMAL", "TURBO", "POWER-UPS" }[pMode] : "NORMAL")}");
         }
         int pCircuit;
         /// <summary>Circuito elegido en el menú (se guarda). «force» salta el bloqueo (solo pruebas).</summary>
@@ -182,7 +182,7 @@ namespace JetSkiRivals.Net
             Log($"PRACTICA lista: fase {rs.Phase.Value}, intentos {practiceTries}");
             bool cup = Championship.Racing;   // la copa: 2 vueltas, sin objetos y el circuito que toca
             rs.ServerSetCircuit(cup ? Championship.CurrentCircuit : pCircuit);
-            rs.Laps.Value = cup ? Championship.LapsPerRace : pLaps; rs.TimeOfDay.Value = World.Settings.Tod; rs.ItemsOn.Value = pItems && practiceBots > 0 && !cup; rs.ServerStart();
+            rs.Laps.Value = cup ? Championship.LapsPerRace : pLaps; rs.TimeOfDay.Value = World.Settings.Tod; rs.Mode.Value = practiceBots > 0 && !cup ? pMode : 0; rs.ItemMask.Value = pMask; rs.ServerStart();
         }
 
         void StartHostInternal(bool _)
@@ -237,7 +237,7 @@ namespace JetSkiRivals.Net
         {
             if (NM.IsServer)
             {
-                if (id == NetworkManager.ServerClientId && RoomState.Instance) { RoomState.Instance.TimeOfDay.Value = World.Settings.Tod; RoomState.Instance.ItemsOn.Value = pItems; RoomState.Instance.ServerSetCircuit(pCircuit); }
+                if (id == NetworkManager.ServerClientId && RoomState.Instance) { RoomState.Instance.TimeOfDay.Value = World.Settings.Tod; RoomState.Instance.Mode.Value = pMode; RoomState.Instance.ItemMask.Value = pMask; RoomState.Instance.ServerSetCircuit(pCircuit); }
                 var po = NM.ConnectedClients[id].PlayerObject; var ps = po ? po.GetComponent<PlayerSki>() : null;
                 if (ps != null && pending.TryGetValue(id, out var pl))
                 {
@@ -245,7 +245,7 @@ namespace JetSkiRivals.Net
                     if (id != NetworkManager.ServerClientId) bots.Rebalance();   // la persona reemplaza a un bot ANTES de elegir color (libera su plaza y color)
                     int want = int.Parse(p[3]); var used = new HashSet<int>(); foreach (var o in PlayerSki.Registry.All) if (o != ps) used.Add(o.ColorIndex.Value);
                     for (int tries = 0; tries < 4 && used.Contains(want); tries++) want = (want + 1) % 4; ps.ColorIndex.Value = want;
-                    if (p.Length > 4 && int.TryParse(p[4], out int upk)) { Meta.Profile.Unpack(upk, out int ue, out int ut, out int ur, out int uh, out int uf, out int uv); ps.Upg.Value = Meta.Profile.Pack(ue, ut, ur, uh, uf, uv, Meta.Profile.UnpackWake(upk)); }
+                    if (p.Length > 4 && int.TryParse(p[4], out int upk)) ps.Upg.Value = Meta.Profile.Sanitize(upk);
                     if (p.Length > 5 && int.TryParse(p[5], out int lk)) ps.Look.Value = Meta.PilotLook.Sanitize(lk);
                 }
                 if (id != NetworkManager.ServerClientId && ps != null)
@@ -359,7 +359,7 @@ namespace JetSkiRivals.Net
             if (!modal || Event.current.type == EventType.Repaint)
             {
                 if (LocalInput.IsTouchDevice) DrawTouch();
-                if (screen == Screen_.Room && InSession) DrawRoomHud(W, H); else DrawMenus(W, H);
+                if (puPick) PowerUpPicker(W, H); else if (screen == Screen_.Room && InSession) DrawRoomHud(W, H); else DrawMenus(W, H);
                 if (!string.IsNullOrEmpty(message)) UI.UiKit.Pill(new Rect(W / 2 - Mathf.Min(W - 40, 900) / 2, H - 62, Mathf.Min(W - 40, 900), 46), message, 20, new Color(1f, .9f, .4f));
             }
             UI.UiKit.DrawEditor(W, H);
@@ -455,14 +455,16 @@ namespace JetSkiRivals.Net
             if (screen != Screen_.Room) return;
             var rs = RoomState.Instance; bool racing = InSession && rs != null && rs.Phase.Value >= 1 && rs.Phase.Value <= 2; if (!racing && !practice) return;
             int sch = LocalInput.Scheme; PlayerSki me = null; foreach (var p in PlayerSki.Registry.All) if (p != null && !p.IsBot && p.IsOwner) { me = p; break; }
-            bool items = rs != null && rs.ItemsOn.Value;
+            bool items = rs != null && rs.HandItems;
             foreach (LocalInput.Btn b in System.Enum.GetValues(typeof(LocalInput.Btn)))
             {
                 if (!LocalInput.Has(b, sch) || (b == LocalInput.Btn.Item && !items)) continue;
                 var r = LocalInput.Layout(b, sch); var rr = new Rect(r.x / scale, r.y / scale, r.width / scale, r.height / scale);
                 Color tint = b == LocalInput.Btn.Turbo ? UiKit.Orange : b == LocalInput.Btn.Brake ? UiKit.Bad : b == LocalInput.Btn.Item ? UiKit.Gold : b == LocalInput.Btn.Gas ? UiKit.Good : UiKit.Cyan;
-                string lab = LocalInput.Label(b); if (b == LocalInput.Btn.Item && me != null) lab = me.Item.Value == 0 ? "OBJETO" : PowerUps.Name(me.Item.Value);
-                UiKit.PadVisual(rr, lab, LocalInput.Pressed(b), tint, TouchLayout.Alpha);
+                string lab = LocalInput.Label(b), ico = null; bool dim = false; float fill = -1f;
+                if (b == LocalInput.Btn.Item && me != null && me.Item.Value != 0) { bool roll = NM.ServerTime.Time < me.ItemAt.Value; int shown = roll ? 1 + (int)(Time.time * 14f) % 15 : me.Item.Value; lab = roll ? "..." : PowerUps.Name(me.Item.Value); ico = UiKit.ItemIcon(shown); tint = PowerUps.Col(shown); }
+                if (b == LocalInput.Btn.Turbo && me != null) { fill = me.TurboLevel.Value; dim = me.TurboLocked.Value; }   // anillo con el turbo que queda; apagado mientras recarga
+                UiKit.PadVisual(rr, lab, LocalInput.Pressed(b), tint, TouchLayout.Alpha, ico, fill, dim);
             }
             if ((sch == 0 || sch == 3) && LocalInput.StickActive)   // joystick flotante bajo el dedo
             {

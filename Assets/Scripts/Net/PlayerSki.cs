@@ -33,6 +33,7 @@ namespace JetSkiRivals.Net
         public NetworkVariable<double> LapStart = new NetworkVariable<double>();      // reloj del servidor al empezar la vuelta actual
         public NetworkVariable<float> TurboLevel = new NetworkVariable<float>(1f);
         public NetworkVariable<bool> TurboOn = new NetworkVariable<bool>();           // el turbo está encendido (efecto de llama)
+        public NetworkVariable<bool> TurboLocked = new NetworkVariable<bool>();       // se acabó con el botón apretado: hay que soltarlo y volver a apretarlo
         public NetworkVariable<int> Look = new NetworkVariable<int>();                // aspecto del piloto (PilotLook)
         public NetworkVariable<int> Upg = new NetworkVariable<int>();                 // mejoras + cosméticos empaquetados (Profile.Pack)
         // --- modo power-ups ---
@@ -40,14 +41,15 @@ namespace JetSkiRivals.Net
         public NetworkVariable<double> ItemAt = new NetworkVariable<double>();        // reloj del servidor desde el que se puede usar (mientras tanto gira la ruleta)
         public NetworkVariable<bool> Shield = new NetworkVariable<bool>();            // escudo activo (burbuja)
         public NetworkVariable<bool> Stunned = new NetworkVariable<bool>();           // girando por un golpe
-        [HideInInspector] public double shieldEnd;
+        [HideInInspector] public double shieldEnd, basicEnd;   // basicEnd: hasta cuándo juega sin las mejoras de la tienda (power-up BÁSICO)
+        readonly int[] lvTmp = new int[Profile.NUpg];
         [HideInInspector] public int gatesServer, trackIdx; [HideInInspector] public bool finishedServer; [HideInInspector] public Vector3 prevRacePos;
         public float SpeedKmh; [HideInInspector] public float LocalThrottle; Vector3 lastPos; float nextTurboPub;
         /// <summary>Acelerador de esta moto si se conoce aquí (servidor o dueño); NaN en los demás (el sonido lo estima por la aceleración).</summary>
         public float ThrottleNow => IsServer ? ctl.cmd.throttle : (IsOwner && !IsBot ? LocalThrottle : float.NaN);
         public JetSkiController Ctl => ctl;
         public bool IsBot => Platform.Value == PlatformBot;
-        public static bool AutoDrive, AutoPilot, AutoPerfect; public static float AutoRespawnAt = -1f;   // solo pruebas: -autoperfect (turbo justo en el «¡YA!»), -autorespawn <s>   // solo pruebas automáticas (-autodrive / -autopilot: el anfitrión se conduce con la IA)
+        public static bool AutoDrive, AutoPilot, AutoPerfect, AutoTurboHold; public static float AutoRespawnAt = -1f;   // solo pruebas: -autoperfect (turbo justo en el «¡YA!»), -autorespawn <s>   // solo pruebas automáticas (-autodrive / -autopilot: el anfitrión se conduce con la IA)
         [HideInInspector] public bool skipArrival;
         /// <summary>Práctica / carrera sola: las motos aparecen directo en su puesto de la parrilla (sin pasar por el muelle). Lo fija LanLobby.</summary>
         public static bool GridSpawn;
@@ -92,7 +94,7 @@ namespace JetSkiRivals.Net
         void ApplyColor()
         {
             int ci = Mathf.Clamp(ColorIndex.Value, 0, 3); var sv = GetComponentInChildren<SkiVisual>();
-            Profile.Unpack(Upg.Value, out _, out _, out _, out _, out int fl, out int vs);
+            int fl = Profile.UnpackFlame(Upg.Value), vs = Profile.UnpackVest(Upg.Value);
             if (sv != null) { sv.Apply(ci); sv.ApplyVest(Profile.VestCol[vs]); sv.ApplyLook(Look.Value); }
             if (loggedLook != Look.Value) { loggedLook = Look.Value; Debug.Log($"[JSR] PILOTO-LOOK {Alias.Value} look={Look.Value} ({(IsServer ? "servidor" : "cliente")})"); }
             var fx = GetComponent<SkiFx>(); if (fx != null) { fx.SetFlameColor(Profile.FlameCol[fl]); fx.SetWakeColor(Profile.WakeCol[Profile.UnpackWake(Upg.Value)]); }
@@ -116,10 +118,10 @@ namespace JetSkiRivals.Net
                 bool flame = ctl.turboActive || ctl.Boosting; if (TurboOn.Value != flame) TurboOn.Value = flame;
                 if (Stunned.Value != ctl.Stunned) Stunned.Value = ctl.Stunned;
                 if (Shield.Value && NetworkManager.ServerTime.Time > shieldEnd) Shield.Value = false;
-                Profile.Unpack(Upg.Value, out int e, out int td, out int tr, out int h, out _, out _);
+                if (TurboLocked.Value != ctl.turboLocked) TurboLocked.Value = ctl.turboLocked;
                 bool on = RoomState.Instance == null || RoomState.Instance.UpgradesOn.Value;
-                if (!on) { e = td = tr = h = 0; }
-                if (ctl.lvEngine != e || ctl.lvTurboDur != td || ctl.lvTurboRec != tr || ctl.lvHandling != h) ctl.SetLevels(e, td, tr, h);
+                if (!on || NetworkManager.ServerTime.Time < basicEnd) System.Array.Clear(lvTmp, 0, lvTmp.Length); else Profile.UnpackLv(Upg.Value, lvTmp);
+                if (!ctl.SameLevels(lvTmp)) ctl.SetLevels(lvTmp);
             }
             if (IsServer && finishedServer && !IsBot && !(AutoPilot && OwnerClientId == NetworkManager.ServerClientId)) ctl.cmd = FinishCmd();   // ya llegó: frena y se queda en la pista sin que tengas que hacer nada
             if (IsServer && !IsBot && !perfectChecked && RoomState.Instance != null && (RoomState.Instance.Phase.Value == 1 || RoomState.Instance.Phase.Value == 2) && NetworkManager.ServerTime.Time > RoomState.Instance.GoTime.Value + .3)
@@ -132,6 +134,7 @@ namespace JetSkiRivals.Net
             if (!IsOwner || IsBot || (AutoPilot && IsServer)) return;
             var cmd = AutoPilot ? AutoCmd() : LocalInput.Read();
             if (AutoDrive) cmd = new JetSkiController.Cmd { throttle = 1, steer = 0.3f };
+            var rsNow = RoomState.Instance; if (rsNow != null && rsNow.Phase.Value == 2 && FinishTime.Value < 0f) { Profile.NoteSpeed(SpeedKmh); if (cmd.turbo && TurboOn.Value) Profile.AddTurboTime(Time.deltaTime); }   // logros: velocidad máxima y tiempo de turbo
             LocalThrottle = cmd.throttle; LocalInput.ConsumeRam();   // sin embestidas en carrera
             if (LocalInput.ConsumeRespawn() || (AutoRespawnAt > 0 && Time.time > AutoRespawnAt)) { AutoRespawnAt = -1f; RespawnServerRpc(); }   // R / Y / botón A PISTA
             if (LocalInput.ConsumeUse() && Item.Value != 0) UseItemServerRpc();   // usar el objeto (Espacio / E / botón OBJETO)
@@ -182,6 +185,16 @@ namespace JetSkiRivals.Net
             return new JetSkiController.Cmd { throttle = t < 1.2f ? .4f : v > 4f ? -.6f : 0f, steer = Mathf.Clamp(Vector3.SignedAngle(transform.forward, to, Vector3.up) / 30f, -1, 1) };
         }
 
+        /// <summary>Un power-up te afecta (cegado, sordo, sin mejoras, mareado, anclado): solo lo ve y lo oye el dueño de la moto.</summary>
+        [Rpc(SendTo.Owner)] public void DebuffRpc(int kind, float secs) { if (IsBot) return; PowerUpManager.ClientDebuff(kind, secs); }
+        /// <summary>Estadísticas para el dueño: 0 usó un objeto · 1 golpeó a un rival · 2 monedas de una bolsa (n).</summary>
+        [Rpc(SendTo.Owner)] public void StatRpc(int kind, int n)
+        {
+            if (IsBot) return;
+            if (kind == 0) Profile.AddItemUsed(); else if (kind == 1) Profile.AddHit();
+            else if (kind == 2) { World.TrackFeaturesView.Collected += n; World.TrackFeaturesView.Banner($"¡BOLSA DE MONEDAS!  +{n}", Race.PowerUps.Col(12), 1.6f); World.GameAudio.PlayCoin(); }
+        }
+
         [Rpc(SendTo.Owner)] void PerfectStartRpc() { if (IsBot) return; Profile.AddPerfect(); World.TrackFeaturesView.Banner("¡ARRANQUE PERFECTO!", new Color(1f, .85f, .2f), 2.2f); }
 
         /// <summary>«A pista» (R / Y / botón): te devuelve al centro de la pista mirando hacia adelante si te quedaste trabado. Cada 5 s como mucho; el turbo no se recarga.</summary>
@@ -207,7 +220,7 @@ namespace JetSkiRivals.Net
         public void ServerResetRace()
         {
             gatesServer = 0; finishedServer = false; RaceGates.Value = 0; RaceRank.Value = 0; FinishTime.Value = -1f; BestLap.Value = -1f; TurboLevel.Value = 1f; ctl.turboEnergy = 1f;
-            Item.Value = 0; Shield.Value = false; Stunned.Value = false; shieldEnd = 0; ctl.ClearEffects();
+            Item.Value = 0; Shield.Value = false; Stunned.Value = false; shieldEnd = 0; basicEnd = 0; TurboLocked.Value = false; ctl.ClearEffects();
             finIdx = -1; finishedAtServer = 0; perfectChecked = false; turboEdgeAt = -99; var rs = RoomState.Instance; LapStart.Value = rs ? rs.GoTime.Value : 0; prevRacePos = transform.position; trackIdx = Race.TrackData.NearestGlobal(transform.position);
         }
 

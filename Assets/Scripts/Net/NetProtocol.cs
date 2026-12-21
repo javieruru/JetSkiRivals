@@ -4,7 +4,7 @@ namespace JetSkiRivals.Net
     public static class NetProtocol
     {
         public const string GameId = "JETSKIRIVALS";
-        public const int Version = 7;
+        public const int Version = 8;
         public const ushort DefaultGamePort = 7777;
         public const ushort DefaultDiscoveryPort = 47777;
         public const int MaxSlots = 4;

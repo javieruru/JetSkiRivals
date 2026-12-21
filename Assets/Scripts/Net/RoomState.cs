@@ -13,7 +13,9 @@ namespace JetSkiRivals.Net
         public NetworkVariable<int> TimeOfDay = new NetworkVariable<int>(2);      // 0 mañana, 1 día, 2 atardecer, 3 noche (lo elige el anfitrión)
         public NetworkVariable<bool> UpgradesOn = new NetworkVariable<bool>(true);   // mejoras de la tienda activas en esta sala
         public NetworkVariable<int> Circuit = new NetworkVariable<int>(0);        // 0 Caribe, 1 Manglar, 2 Laguna, 3 Arrecife (lo elige el anfitrión en el muelle)
-        public NetworkVariable<bool> ItemsOn = new NetworkVariable<bool>(false);     // modo POWER-UPS: cajas de objetos, torpedos, barriles, escudos
+        public NetworkVariable<int> Mode = new NetworkVariable<int>(0);              // 0 NORMAL · 1 TURBO (las cajas llenan el turbo) · 2 POWER-UPS (cajas con objetos)
+        public NetworkVariable<int> ItemMask = new NetworkVariable<int>(JetSkiRivals.Race.PowerUps.AllMask);   // qué power-ups están prendidos en el modo 2 (bit id-1)
+        public bool BoxesOn => Mode.Value != 0; public bool HandItems => Mode.Value == 2;
         public bool CanDrive => Phase.Value == 2 || (Phase.Value == 1 && NetworkManager.ServerTime.Time >= GoTime.Value);
 
         public static string Notice = ""; public static float NoticeUntil;

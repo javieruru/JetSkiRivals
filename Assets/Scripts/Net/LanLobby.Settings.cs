@@ -140,7 +140,7 @@ namespace JetSkiRivals.Net
             if (resetKeysArmed && Time.unscaledTime > confirmUntil) resetKeysArmed = false;
             if (UiKit.Button(new Rect(cx, cy, cw * .48f, bh), resetKeysArmed ? "TOCÁ DE NUEVO PARA RESTABLECER" : "RESTABLECER TECLAS", resetKeysArmed ? K.Orange : K.Dark, !KeyBinds.IsDefault(), 17))
             { if (resetKeysArmed) { KeyBinds.CancelCapture(); KeyBinds.ResetAll(); resetKeysArmed = false; } else { resetKeysArmed = true; confirmUntil = Time.unscaledTime + 4f; } }
-            if (UiKit.Button(new Rect(cx + cw * .52f, cy, cw * .48f, bh), "PROBAR EN CONTRARRELOJ", K.Orange, true, 17)) { pItems = false; StartPractice(0); }
+            if (UiKit.Button(new Rect(cx + cw * .52f, cy, cw * .48f, bh), "PROBAR EN CONTRARRELOJ", K.Orange, true, 17)) { pMode = 0; StartPractice(0); }
             cy += bh + 6;
             UiKit.Label(new Rect(cx, cy, cw, 24), KeyBinds.Message, 15, UiKit.Gold, TextAnchor.MiddleLeft, true, false, true); cy += 26;
             UiKit.Label(new Rect(cx, cy, cw, 40), "Mando: stick izquierdo gira · gatillos aceleran y frenan · A turbo · X o RB objeto · Y a pista · LB mirar atrás. (El mando no se cambia.)", 13, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true);

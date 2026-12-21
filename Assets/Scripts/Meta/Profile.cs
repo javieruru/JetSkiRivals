@@ -7,27 +7,33 @@ namespace JetSkiRivals.Meta
     public static class Profile
     {
         public const int MaxLv = 5, StartCoins = 250;
-        public static readonly string[] UpgName = { "Motor", "Turbo · duración", "Turbo · recarga", "Manejo" };
+        public const int NUpg = 6;   // 0 velocidad · 1 aceleración · 2 turbo duración · 3 turbo recarga · 4 turbo potencia · 5 manejo
+        public static readonly string[] UpgName = { "Velocidad máxima", "Aceleración", "Turbo · duración", "Turbo · recarga", "Turbo · potencia", "Manejo" };
         public static readonly string[] UpgDesc =
         {
-            "+4 % de velocidad máxima y +5 % de aceleración por nivel.",
+            "+4 % de velocidad máxima por nivel (con y sin turbo).",
+            "+6 % de aceleración por nivel: arrancás y salís de las curvas antes.",
             "El turbo dura un 20 % más por nivel.",
             "El turbo se recarga un 25 % más rápido por nivel.",
+            "El turbo acelera más y llega un 3 % más rápido por nivel.",
             "+4 % de giro por nivel: más agarre en las curvas."
         };
         static readonly int[] cost = { 200, 400, 700, 1100, 1600 };
 
-        public static readonly string[] FlameName = { "Fuego", "Azul eléctrico", "Verde ácido", "Violeta", "Blanco hielo" };
-        public static readonly Color[] FlameCol = { new Color(1f, .45f, .05f), new Color(.15f, .55f, 1f), new Color(.30f, 1f, .20f), new Color(.72f, .25f, 1f), new Color(.85f, .95f, 1f) };
-        public static readonly int[] FlameCost = { 0, 300, 300, 450, 600 };
-        public static readonly string[] VestName = { "Naranja", "Blanco", "Negro", "Rosa", "Dorado" };
-        public static readonly Color[] VestCol = { new Color(1f, .38f, .05f), new Color(.92f, .94f, .96f), new Color(.08f, .08f, .1f), new Color(1f, .3f, .62f), new Color(.95f, .72f, .15f) };
-        public static readonly int[] VestCost = { 0, 250, 250, 350, 600 };
+        public const int NStyle = 8;   // cada cosmético tiene 8 opciones (3 bits en el paquete de red)
+        public static readonly string[] FlameName = { "Fuego", "Azul eléctrico", "Verde ácido", "Violeta", "Blanco hielo", "Turquesa", "Rosa chicle", "Oro" };
+        public static readonly Color[] FlameCol = { new Color(1f, .45f, .05f), new Color(.15f, .55f, 1f), new Color(.30f, 1f, .20f), new Color(.72f, .25f, 1f), new Color(.85f, .95f, 1f), new Color(.1f, 1f, .85f), new Color(1f, .4f, .75f), new Color(1f, .8f, .2f) };
+        public static readonly int[] FlameCost = { 0, 300, 300, 450, 600, 500, 700, 1000 };
+        public static readonly string[] VestName = { "Naranja", "Blanco", "Negro", "Rosa", "Dorado", "Celeste", "Lima", "Violeta" };
+        public static readonly Color[] VestCol = { new Color(1f, .38f, .05f), new Color(.92f, .94f, .96f), new Color(.08f, .08f, .1f), new Color(1f, .3f, .62f), new Color(.95f, .72f, .15f), new Color(.35f, .8f, 1f), new Color(.55f, .95f, .25f), new Color(.6f, .35f, .95f) };
+        public static readonly int[] VestCost = { 0, 250, 250, 350, 600, 300, 350, 500 };
 
         [Serializable] class Data
         {
-            public int coins = StartCoins; public int[] lv = new int[4]; public int flame, vest, ownF = 1, ownV = 1; public int look = PilotLook.Presets[0].look; public int races, wins, podiums; public float bestLap = -1f; public int earned;
+            public int coins = StartCoins; public int[] lv = new int[NUpg]; public int flame, vest, ownF = 1, ownV = 1; public int look = PilotLook.Presets[0].look; public int races, wins, podiums; public float bestLap = -1f; public int earned;
             public int mult, wake, ownW = 1, jumps, perfect, dailyDay = -1, streak, maxStreak, ach;
+            // v1.3: experiencia, monedas recogidas, turbo usado (s), objetos usados, golpes dados, circuitos y modos ganados (bits), velocidad máxima, nivel de datos
+            public int xp, picks, itemsUsed, hits, winC, winM, maxKmh, ver; public float turboSecs;
             // circuitos: desbloqueados (bits; Caribe y Manglar de entrada), mejor vuelta de cada uno, copas del campeonato (oro, plata, bronce) y copas perfectas (4 victorias)
             public int ownC = 3, cupG, cupS, cupB, cupPerf; public float[] bestC = { -1f, -1f, -1f, -1f };
             // misiones del día y de la semana: contadores del período, qué premios ya se cobraron (bits 0-2 misiones, bit 3 bono de las 3) y de qué día/semana son
@@ -51,14 +57,18 @@ namespace JetSkiRivals.Meta
         static void Load()
         {
             try { d = JsonUtility.FromJson<Data>(PlayerPrefs.GetString("perfil_v1", "")); } catch { d = null; }
-            if (d == null) d = new Data(); if (d.lv == null || d.lv.Length != 4) d.lv = new int[4];
+            if (d == null) d = new Data();
+            if (d.lv == null || d.lv.Length != NUpg)   // el perfil viejo tenía 4 mejoras (motor, turbo dur., turbo rec., manejo): el «motor» cuenta para velocidad y aceleración
+            {
+                var o = d.lv; var n = new int[NUpg]; if (o != null && o.Length == 4) { n[0] = o[0]; n[1] = o[0]; n[2] = o[1]; n[3] = o[2]; n[5] = o[3]; } d.lv = n;
+            }
             if (d.bestC == null || d.bestC.Length != 4) d.bestC = new[] { -1f, -1f, -1f, -1f }; if (d.bestLap > 0 && d.bestC[0] <= 0) d.bestC[0] = d.bestLap;   // el récord anterior era del Caribe
             d.ownC |= 3;
         }
         public static void Save() { PlayerPrefs.SetString("perfil_v1", JsonUtility.ToJson(D)); PlayerPrefs.Save(); }
 
         public static int Coins => D.coins;
-        public static int Level(int i) => D.lv[i];
+        public static int Level(int i) => D.lv[Mathf.Clamp(i, 0, NUpg - 1)]; public static int[] Levels => D.lv;
         public static int Look => PilotLook.Sanitize(D.look); public static void SetLook(int l) { D.look = PilotLook.Sanitize(l); Save(); }
         public static int Flame => D.flame; public static int Vest => D.vest;
         public static int Races => D.races; public static int Wins => D.wins; public static int Podiums => D.podiums; public static int Earned => D.earned; public static float BestLap => D.bestC[0];   // récord del Caribe (el de siempre)
@@ -73,7 +83,7 @@ namespace JetSkiRivals.Meta
         {
             if (amount <= 0) return; D.coins += amount; D.earned += amount; D.dEarn += amount; D.wEarn += amount; Save();
             var l = new System.Collections.Generic.List<string>(Last.lines ?? new string[0]); var a = new System.Collections.Generic.List<int>(Last.amounts ?? new int[0]); l.Add(line); a.Add(amount);
-            Last = new Reward { total = Last.total + amount, lines = l.ToArray(), amounts = a.ToArray(), recordLap = Last.recordLap };
+            Last = new Reward { total = Last.total + amount, lines = l.ToArray(), amounts = a.ToArray(), recordLap = Last.recordLap, xp = Last.xp, level = Last.level, levelUps = Last.levelUps };
         }
         /// <summary>Vuelta rapidísima: menos de 35 s en el Caribe o, en los otros circuitos, el tiempo equivalente por metro.</summary>
         static bool FastLap() { for (int c = 0; c < 4; c++) if (D.bestC[c] > 0 && D.bestC[c] / Race.TrackData.LengthOf(c) * 839f < 35f) return true; return false; }
@@ -83,10 +93,10 @@ namespace JetSkiRivals.Meta
         public static int MultLevel => D.mult; public static float Multiplier(int lv) => 1f + .2f * lv; public static float Multiplier() => Multiplier(D.mult);
         public static int MultiplierCost() => D.mult >= MaxLv ? -1 : MultCost[D.mult];
         public static bool BuyMultiplier() { int c = MultiplierCost(); if (c < 0 || D.coins < c) return false; D.coins -= c; D.mult++; Save(); return true; }
-        public static readonly string[] WakeName = { "Blanca", "Celeste", "Dorada", "Rosa", "Verde lima" };
-        public static readonly Color[] WakeCol = { Color.white, new Color(.55f, .88f, 1f), new Color(1f, .85f, .35f), new Color(1f, .6f, .82f), new Color(.7f, 1f, .45f) };
-        public static readonly int[] WakeCost = { 0, 250, 400, 400, 300 };
-        public static int Wake => Mathf.Clamp(D.wake, 0, 4); public static bool OwnsWake(int i) => (D.ownW & (1 << i)) != 0;
+        public static readonly string[] WakeName = { "Blanca", "Celeste", "Dorada", "Rosa", "Verde lima", "Violeta", "Roja", "Turquesa" };
+        public static readonly Color[] WakeCol = { Color.white, new Color(.55f, .88f, 1f), new Color(1f, .85f, .35f), new Color(1f, .6f, .82f), new Color(.7f, 1f, .45f), new Color(.75f, .55f, 1f), new Color(1f, .5f, .45f), new Color(.35f, 1f, .88f) };
+        public static readonly int[] WakeCost = { 0, 250, 400, 400, 300, 400, 400, 350 };
+        public static int Wake => Mathf.Clamp(D.wake, 0, NStyle - 1); public static bool OwnsWake(int i) => (D.ownW & (1 << i)) != 0;
         public static bool BuyWake(int i) { if (OwnsWake(i)) { D.wake = i; Save(); return true; } if (D.coins < WakeCost[i]) return false; D.coins -= WakeCost[i]; D.ownW |= 1 << i; D.wake = i; Save(); return true; }
 
         public static bool OwnsFlame(int i) => (D.ownF & (1 << i)) != 0; public static bool OwnsVest(int i) => (D.ownV & (1 << i)) != 0;
@@ -98,12 +108,18 @@ namespace JetSkiRivals.Meta
         public static void ResetAll() { d = new Data(); Save(); }
         public static void Give(int coins) { D.coins += coins; D.earned += Mathf.Max(0, coins); Save(); }
 
-        // ---- envío por red: motor | turbo dur. | turbo rec. | manejo | llama | chaleco (3 bits cada uno) ----
-        public static int Pack() => Pack(D.lv[0], D.lv[1], D.lv[2], D.lv[3], D.flame, D.vest, Wake);
-        public static int Pack(int e, int td, int tr, int h, int fl, int vs, int wk = 0) => (e & 7) | (td & 7) << 3 | (tr & 7) << 6 | (h & 7) << 9 | (fl & 7) << 12 | (vs & 7) << 15 | (wk & 7) << 18;
-        public static int UnpackWake(int p) => Mathf.Min(p >> 18 & 7, 4);   // la estela viaja en los bits 18-20 (versiones viejas no la leen: no pasa nada)
-        public static void Unpack(int p, out int e, out int td, out int tr, out int h, out int fl, out int vs)
-        { e = Mathf.Min(p & 7, MaxLv); td = Mathf.Min(p >> 3 & 7, MaxLv); tr = Mathf.Min(p >> 6 & 7, MaxLv); h = Mathf.Min(p >> 9 & 7, MaxLv); fl = Mathf.Min(p >> 12 & 7, 4); vs = Mathf.Min(p >> 15 & 7, 4); }
+        // ---- envío por red: 6 mejoras (3 bits cada una) | llama | chaleco | estela ----
+        public static int Pack() => Pack(D.lv, D.flame, D.vest, Wake);
+        public static int Pack(int[] lv, int fl, int vs, int wk = 0)
+        {
+            int p = 0; for (int i = 0; i < NUpg; i++) p |= ((lv != null && i < lv.Length ? lv[i] : 0) & 7) << (3 * i);
+            return p | (fl & 7) << 18 | (vs & 7) << 21 | (wk & 7) << 24;
+        }
+        public static int Sanitize(int p) { var l = new int[NUpg]; UnpackLv(p, l); return Pack(l, UnpackFlame(p), UnpackVest(p), UnpackWake(p)); }
+        public static void UnpackLv(int p, int[] lv) { for (int i = 0; i < NUpg && i < lv.Length; i++) lv[i] = Mathf.Min(p >> (3 * i) & 7, MaxLv); }
+        public static int UnpackFlame(int p) => Mathf.Min(p >> 18 & 7, NStyle - 1);
+        public static int UnpackVest(int p) => Mathf.Min(p >> 21 & 7, NStyle - 1);
+        public static int UnpackWake(int p) => Mathf.Min(p >> 24 & 7, NStyle - 1);
 
         // ---- bono diario con racha ----
         public static bool DailyAvailable => D.dailyDay != Today;
@@ -120,14 +136,39 @@ namespace JetSkiRivals.Meta
         public static int Jumps => D.jumps; public static int Perfect => D.perfect;
         public static void AddJump() { D.jumps++; D.dJumps++; D.wJumps++; if (D.jumps % 5 == 0) Save(); }
         public static void AddPerfect() { D.perfect++; D.dPerf++; D.wPerf++; Save(); }
-        public static readonly string[] LogroName = { "Primera carrera", "Primera victoria", "Subí al podio", "Campeón", "Veterano", "Ahorrista", "Vuelta de campeón", "Arranque perfecto", "Saltador", "Constante", "Con estilo", "Al máximo", "Campeón de la copa", "Copa perfecta" };
+        public static void AddItemUsed() { D.itemsUsed++; Save(); }
+        public static void AddHit() { D.hits++; Save(); }
+        /// <summary>Segundos de turbo usados (se guarda con la carrera).</summary>
+        public static void AddTurboTime(float dt) { D.turboSecs += dt; }
+        public static void NoteSpeed(float kmh) { if (kmh > D.maxKmh && kmh < 250f) D.maxKmh = (int)kmh; }
+        public static int ItemsUsed => D.itemsUsed; public static int Hits => D.hits; public static int TrackCoins => D.picks; public static int MaxKmh => D.maxKmh;
+
+        // ---- nivel de piloto (experiencia): cada carrera da XP y cada nivel nuevo da monedas ----
+        public static int XpToLevelUp(int level) => 80 + 40 * level;                       // XP para pasar del nivel «level» al siguiente
+        public static int LevelReward(int level) => 100 + 25 * level;                      // monedas al llegar a ese nivel
+        public static int PilotXp => D.xp;
+        public static int LevelOf(int xp) { int l = 1; while (l < 200 && xp >= XpToLevelUp(l)) { xp -= XpToLevelUp(l); l++; } return l; }
+        public static int PilotLevel => LevelOf(D.xp);
+        /// <summary>XP ganada dentro del nivel actual y XP que pide el siguiente.</summary>
+        public static void XpInLevel(out int cur, out int need) { int xp = D.xp, l = 1; while (l < 200 && xp >= XpToLevelUp(l)) { xp -= XpToLevelUp(l); l++; } cur = xp; need = XpToLevelUp(l); }
+        public static readonly string[] LogroName =
+        {
+            "Primera carrera", "Primera victoria", "Subí al podio", "Campeón", "Veterano", "Ahorrista", "Vuelta de campeón", "Arranque perfecto", "Saltador", "Constante", "Con estilo", "Al máximo", "Campeón de la copa", "Copa perfecta",
+            "Recolector", "Dueño del mar", "Piloto del turbo", "Jugador de objetos", "Puntería", "Veterano total", "Leyenda", "Millonario", "Coleccionista", "Mecánico", "Taller completo", "Racha de fuego", "Volador", "Más rápido que el viento", "Todo terreno", "Nivel 10"
+        };
         public static readonly string[] LogroDesc =
         {
             "Terminá una carrera.", "Ganá una carrera contra bots.", "Terminá entre los 3 primeros 5 veces.", "Ganá 10 carreras.", "Corré 25 carreras.", "Ganá 5.000 monedas en total.",
-            "Vuelta bajo 35 s (Caribe; en otros, proporcional).", "Apretá el turbo justo en el «¡YA!».", "Hacé 25 saltos.", "Reclamá el bono diario 3 días seguidos.", "Comprá una llama, un chaleco o una estela.", "Subí una mejora (o el multiplicador) al nivel 5.", "Terminá primero la Copa Caribe.", "Ganá las 4 carreras de la Copa Caribe."
+            "Vuelta bajo 35 s (Caribe; en otros, proporcional).", "Apretá el turbo justo en el «¡YA!».", "Hacé 25 saltos.", "Reclamá el bono diario 3 días seguidos.", "Comprá una llama, un chaleco o una estela.", "Subí una mejora (o el multiplicador) al nivel 5.", "Terminá primero la Copa Caribe.", "Ganá las 4 carreras de la Copa Caribe.",
+            "Recogé 500 monedas en las pistas.", "Ganá una carrera en cada uno de los 4 circuitos.", "Usá el turbo 3 minutos en total.", "Usá 25 power-ups.", "Golpeá a 10 rivales con power-ups.", "Corré 100 carreras.", "Ganá 50 carreras.", "Ganá 25.000 monedas en total.",
+            "Tené todas las llamas, chalecos y estelas.", "Subí 3 mejoras al nivel 5.", "Comprá 20 niveles de mejoras en total.", "Reclamá el bono diario 7 días seguidos.", "Hacé 200 saltos.", "Superá los 140 km/h.", "Ganá en los 3 modos: normal, turbo y power-ups.", "Llegá al nivel 10 de piloto."
         };
-        public static readonly int[] LogroReward = { 50, 100, 150, 400, 250, 300, 200, 100, 150, 120, 100, 300, 500, 800 };
+        public static readonly int[] LogroReward = { 50, 100, 150, 400, 250, 300, 200, 100, 150, 120, 100, 300, 500, 800, 150, 400, 200, 200, 250, 600, 900, 700, 600, 400, 500, 350, 300, 300, 500, 500 };
         public static int LogroCount => LogroName.Length;
+        static int Pop(int v) { int n = 0; while (v != 0) { n += v & 1; v >>= 1; } return n; }
+        static int SumLv() { int n = 0; foreach (int l in D.lv) n += l; return n; }
+        static int MaxedCount() { int n = 0; foreach (int l in D.lv) if (l >= MaxLv) n++; return n; }
+        static readonly int AllStyles = (1 << NStyle) - 1;
         /// <summary>Avance del logro i: actual y objetivo (los de «sí o no» van 0/1).</summary>
         public static void LogroProgress(int i, out int cur, out int goal)
         {
@@ -137,8 +178,14 @@ namespace JetSkiRivals.Meta
                 case 4: goal = 25; cur = D.races; break; case 5: goal = 5000; cur = D.earned; break; case 6: goal = 1; cur = FastLap() ? 1 : 0; break;
                 case 7: goal = 1; cur = D.perfect; break; case 8: goal = 25; cur = D.jumps; break; case 9: goal = 3; cur = D.maxStreak; break;
                 case 10: goal = 1; cur = (D.ownF > 1 || D.ownV > 1 || D.ownW > 1) ? 1 : 0; break;
+                case 11: goal = 1; cur = (D.mult >= MaxLv || MaxedCount() > 0) ? 1 : 0; break;
                 case 12: goal = 1; cur = D.cupG; break; case 13: goal = 1; cur = D.cupPerf; break;
-                default: goal = 1; cur = (D.mult >= MaxLv || D.lv[0] >= MaxLv || D.lv[1] >= MaxLv || D.lv[2] >= MaxLv || D.lv[3] >= MaxLv) ? 1 : 0; break;
+                case 14: goal = 500; cur = D.picks; break; case 15: goal = 4; cur = Pop(D.winC & 15); break; case 16: goal = 180; cur = (int)D.turboSecs; break;
+                case 17: goal = 25; cur = D.itemsUsed; break; case 18: goal = 10; cur = D.hits; break; case 19: goal = 100; cur = D.races; break; case 20: goal = 50; cur = D.wins; break;
+                case 21: goal = 25000; cur = D.earned; break; case 22: goal = 1; cur = ((D.ownF & AllStyles) == AllStyles && (D.ownV & AllStyles) == AllStyles && (D.ownW & AllStyles) == AllStyles) ? 1 : 0; break;
+                case 23: goal = 3; cur = MaxedCount(); break; case 24: goal = 20; cur = SumLv(); break; case 25: goal = 7; cur = D.maxStreak; break; case 26: goal = 200; cur = D.jumps; break;
+                case 27: goal = 140; cur = D.maxKmh; break; case 28: goal = 3; cur = Pop(D.winM & 7); break; case 29: goal = 10; cur = PilotLevel; break;
+                default: goal = 1; cur = 0; break;
             }
             cur = Mathf.Min(cur, goal);
         }
@@ -209,12 +256,12 @@ namespace JetSkiRivals.Meta
         }
 
         // ---- premios ----
-        public struct Reward { public int total; public string[] lines; public int[] amounts; public bool recordLap; }
+        public struct Reward { public int total; public string[] lines; public int[] amounts; public bool recordLap; public int xp, level, levelUps; }
         public static Reward Last;
         static readonly int[] byRank = { 350, 220, 140, 90 };
 
         /// <summary>Calcula, entrega y guarda el premio de una carrera. rank 1..total; total==1 es contrarreloj.</summary>
-        public static Reward AwardRace(int rank, int total, bool dnf, bool fastestLap, float myBestLap, int laps, int pickups = 0, int circuit = 0)
+        public static Reward AwardRace(int rank, int total, bool dnf, bool fastestLap, float myBestLap, int laps, int pickups = 0, int circuit = 0, int mode = 0)
         {
             var lines = new System.Collections.Generic.List<string>(); var amts = new System.Collections.Generic.List<int>();
             float scale = laps <= 1 ? .6f : laps >= 5 ? 1.5f : 1f; bool record = false;
@@ -227,10 +274,15 @@ namespace JetSkiRivals.Meta
             if (pickups > 0) { lines.Add($"Monedas recogidas en el circuito"); amts.Add(pickups); }
             int sum = 0; foreach (var a in amts) sum += a;
             if (D.mult > 0 && sum > 0) { int bonus = Mathf.RoundToInt(sum * (Multiplier() - 1f)); if (bonus > 0) { lines.Add($"Multiplicador de monedas  x{Multiplier().ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}"); amts.Add(bonus); sum += bonus; } }
+            // experiencia: se gana en cada carrera (más si ganás o si jugás con power-ups); cada nivel nuevo regala monedas
+            int xpBase = dnf ? 10 : total <= 1 ? 40 : new[] { 120, 80, 55, 35 }[Mathf.Clamp(rank - 1, 0, 3)];
+            int xp = Mathf.RoundToInt(xpBase * scale) + pickups / 4 + (mode > 0 && !dnf ? 15 : 0); int lvBefore = LevelOf(D.xp); D.xp += xp; int lvAfter = LevelOf(D.xp);
+            for (int L = lvBefore + 1; L <= lvAfter; L++) { int ra = LevelReward(L); lines.Add($"¡Subiste al nivel {L}!"); amts.Add(ra); sum += ra; }
+            D.picks += pickups; if (!dnf && rank == 1 && total > 1) { D.winC |= 1 << Mathf.Clamp(circuit, 0, 3); D.winM |= 1 << Mathf.Clamp(mode, 0, 2); }
             if (!dnf) { D.dRaces++; D.wRaces++; if (rank == 1 && total > 1) { D.dWins++; D.wWins++; } if (rank <= 3 && total > 1) { D.dPod++; D.wPod++; } }
             D.dEarn += sum; D.wEarn += sum; D.dPick += pickups; D.wPick += pickups;
             D.coins += sum; D.earned += sum; D.races++; if (!dnf && rank == 1 && total > 1) D.wins++; if (!dnf && rank <= 3 && total > 1) D.podiums++; Save();
-            Last = new Reward { total = sum, lines = lines.ToArray(), amounts = amts.ToArray(), recordLap = record }; return Last;
+            Last = new Reward { total = sum, lines = lines.ToArray(), amounts = amts.ToArray(), recordLap = record, xp = xp, level = lvAfter, levelUps = lvAfter - lvBefore }; return Last;
         }
     }
 }

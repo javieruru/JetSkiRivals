@@ -149,7 +149,7 @@ namespace JetSkiRivals.Net
             foreach (var r in Results) if (r.best > 0 && r.best < mine - 0.005f) fastest = false;
             int laps = RoomState.Instance ? RoomState.Instance.Laps.Value : 3;
             int circ = RoomState.Instance ? RoomState.Instance.Circuit.Value : 0;
-            var rw = Meta.Profile.AwardRace(rank, total, dnf, fastest, mine, laps, World.TrackFeaturesView.Collected, circ);
+            var rw = Meta.Profile.AwardRace(rank, total, dnf, fastest, mine, laps, World.TrackFeaturesView.Collected, circ, RoomState.Instance ? RoomState.Instance.Mode.Value : 0);
             if (Meta.Championship.Racing && IsServer && !dnfAll(Results))
             {
                 var al = new string[total]; var pl = new int[total]; var dn = new bool[total]; int mi = 0; for (int i = 0; i < total; i++) { al[i] = Results[i].alias; pl[i] = Results[i].plat; dn[i] = Results[i].dnf; if (Results[i].plat != 2 && !Results[i].disc) mi = i; }

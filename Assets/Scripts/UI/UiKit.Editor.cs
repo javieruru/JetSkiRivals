@@ -103,13 +103,42 @@ namespace JetSkiRivals.UI
             if (Event.current.type != EventType.Repaint) return; Init(); if (tDisc == null) tDisc = Round(A(1, 1, 1, 1), A(1, 1, 1, 1), A(1, 1, 1, 0), 0f, false, 64, 32f);
             var old = GUI.color; GUI.color = col; GUI.DrawTexture(new Rect(c.x - radius, c.y - radius, radius * 2, radius * 2), tDisc); GUI.color = old;
         }
-        /// <summary>Botón táctil. «k» multiplica la opacidad (1 = aspecto de siempre; viene de Ajustes → TRANSPARENCIA).</summary>
-        public static void PadVisual(Rect r, string label, bool pressed, Color tint, float k = 1f)
+        static string PadIcon(string label)
         {
-            if (Event.current.type != EventType.Repaint) return; Init(); var old = GUI.color;
-            GUI.color = new Color(1, 1, 1, Mathf.Clamp01((pressed ? .95f : .62f) * k)); sPill.Draw(r, GUIContent.none, false, false, false, false);
-            GUI.color = new Color(tint.r, tint.g, tint.b, Mathf.Clamp01((pressed ? .92f : .42f) * k)); sBar.Draw(new Rect(r.x + 6, r.y + 6, r.width - 12, r.height - 12), GUIContent.none, false, false, false, false); GUI.color = old;
-            Label(r, label, Mathf.Clamp((int)(r.height * .2f), 15, 30), new Color(1, 1, 1, Mathf.Clamp01(.35f + k * .65f)), TextAnchor.MiddleCenter, true, false, true);
+            switch (label) { case "TURBO": return "bolt"; case "FRENO": return "stop"; case "GAS": return "up"; case "IZQ": return "left"; case "DER": return "right"; case "ATRÁS": return "rewind"; case "A PISTA": return "pin"; case "OBJETO": return "star"; }
+            for (int i = 1; i < 16; i++) if (Race.PowerUps.Name(i) == label) return ItemIcon(i);
+            return "star";
+        }
+
+        /// <summary>Botón táctil redondito y brillante, con un ícono grande y el nombre abajo. «k» multiplica la opacidad (Ajustes → TRANSPARENCIA).
+        /// «fill» (0–1) dibuja un anillo de puntitos alrededor (el turbo que queda); «dim» lo apaga (turbo recargando); «icon» fuerza un ícono (el power-up que tenés).</summary>
+        public static void PadVisual(Rect r, string label, bool pressed, Color tint, float k = 1f, string icon = null, float fill = -1f, bool dim = false)
+        {
+            if (Event.current.type != EventType.Repaint) return; Init();
+            float d = Mathf.Min(r.width, r.height), sc = pressed ? .9f : 1f; var c = r.center; float R = d * .5f * sc; k = Mathf.Clamp01(k);
+            if (dim) tint = Color.Lerp(tint, new Color(.45f, .5f, .56f), .75f);
+            float pulse = fill >= .999f && !dim ? .5f + .5f * Mathf.Sin(Time.unscaledTime * 6f) : 0f;
+            if (pulse > 0f) Disc(c, R * (1.12f + .06f * pulse), new Color(tint.r, tint.g, tint.b, .30f * k * pulse));          // brillo que palpita cuando el turbo está lleno
+            Disc(c + new Vector2(0, d * .045f), R, new Color(0, 0, 0, .30f * k));                                              // sombra
+            Disc(c, R, new Color(1f, 1f, 1f, (pressed ? .98f : .90f) * k));                                                    // borde blanco grueso
+            var dark = Color.Lerp(tint, new Color(.04f, .08f, .16f), .38f); var lite = Color.Lerp(tint, Color.white, pressed ? .55f : .28f);
+            Disc(c, R * .88f, new Color(dark.r, dark.g, dark.b, .97f * k));                                                    // cuerpo
+            Disc(c + new Vector2(0, -R * .055f), R * .78f, new Color(tint.r, tint.g, tint.b, .98f * k));
+            Disc(c + new Vector2(0, -R * .16f), R * .62f, new Color(lite.r, lite.g, lite.b, .55f * k));                          // luz de arriba (degradado)
+            Ellipse(new Rect(c.x - R * .52f, c.y - R * .74f, R * .62f, R * .30f), new Color(1f, 1f, 1f, .55f * k));            // brillito
+            bool small = d < 92f; float isz = d * (small ? .5f : .44f) * sc; var ir = new Rect(c.x - isz / 2, c.y - isz / 2 - (small ? 0f : d * .09f), isz, isz);
+            Icon(ir, icon ?? PadIcon(label), new Color(1f, 1f, 1f, Mathf.Clamp01(.55f + k * .45f)));
+            if (!small) Label(new Rect(r.x, c.y + d * .15f, r.width, d * .26f), label, Mathf.Clamp((int)(d * .13f), 12, 20), new Color(1f, 1f, 1f, Mathf.Clamp01(.55f + k * .45f)), TextAnchor.MiddleCenter, true, false, true);
+            if (fill >= 0f)   // anillo de puntitos alrededor: turbo que queda
+            {
+                int n = 36; float rr = R * 1.0f + d * .055f, ds = Mathf.Max(3f, d * .042f);
+                for (int i = 0; i < n; i++)
+                {
+                    float a = (-90f + i * 360f / n) * Mathf.Deg2Rad; bool on = (i + .5f) / n <= fill;
+                    var col = on ? Color.Lerp(new Color(1f, .85f, .2f), tint, .25f) : new Color(1f, 1f, 1f, .20f); col.a *= (on ? .95f : 1f) * k;
+                    Disc(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rr, ds, col);
+                }
+            }
         }
 
         // ---------- puntero (ratón o dedo) leído directo del sistema de entrada: sirve igual en PC y en el celular ----------

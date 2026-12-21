@@ -36,7 +36,7 @@ namespace JetSkiRivals.Net
         }
 
         /// <summary>Los rivales también tienen la moto mejorada según su dificultad (0, 1, 3 y 5 niveles) y llevan cosméticos variados.</summary>
-        static int BotUpg(BotDifficulty d, int col) { int lv = d == BotDifficulty.Facil ? 0 : d == BotDifficulty.Normal ? 1 : d == BotDifficulty.Dificil ? 3 : 5; return Meta.Profile.Pack(lv, lv, lv, lv, (col + 1) % 5, (col + 2) % 5); }
+        static int BotUpg(BotDifficulty d, int col) { int lv = d == BotDifficulty.Facil ? 0 : d == BotDifficulty.Normal ? 1 : d == BotDifficulty.Dificil ? 3 : 5; var l = new int[Meta.Profile.NUpg]; for (int i = 0; i < l.Length; i++) l[i] = lv; return Meta.Profile.Pack(l, (col + 1) % 5, (col + 2) % 5); }
 
         public bool RemoveBot()
         {

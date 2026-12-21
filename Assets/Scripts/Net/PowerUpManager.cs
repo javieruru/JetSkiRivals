@@ -22,6 +22,22 @@ namespace JetSkiRivals.Net
     {
         public static PowerUpManager Instance;
         public static float FlashUntil; public static Color FlashCol = Color.red;
+        /// <summary>Efectos que sufre ESTE jugador (hasta cuándo, con el reloj del dispositivo): tinta en la pantalla, sin sonido, sin mejoras, giro al revés, frenado.</summary>
+        public static float BlindUntil, DeafUntil, BasicUntil, DizzyUntil, AnchorUntil;
+        public static void ClientDebuff(int kind, float secs)
+        {
+            float t = Time.realtimeSinceStartup + secs;
+            switch (kind)
+            {
+                case PowerUps.Blind: BlindUntil = t; TrackFeaturesView.Banner("¡CEGUERA! No ves nada", PowerUps.Col(8), 1.8f); FlashUntil = Time.realtimeSinceStartup + .5f; FlashCol = new Color(.1f, .05f, .2f); break;
+                case PowerUps.Deaf: DeafUntil = t; TrackFeaturesView.Banner("¡SORDERA! Sin sonido", PowerUps.Col(9), 1.8f); break;
+                case PowerUps.Basic: BasicUntil = t; TrackFeaturesView.Banner("¡BÁSICO! Perdés tus mejoras", PowerUps.Col(10), 1.8f); FlashUntil = Time.realtimeSinceStartup + .5f; FlashCol = new Color(.5f, .6f, .75f); break;
+                case PowerUps.Dizzy: DizzyUntil = t; TrackFeaturesView.Banner("¡MAREO! Dirección al revés", PowerUps.Col(14), 1.8f); FlashUntil = Time.realtimeSinceStartup + .5f; FlashCol = new Color(1f, .4f, .8f); break;
+                case PowerUps.Anchor: AnchorUntil = t; TrackFeaturesView.Banner("¡ANCLA! Casi parado", PowerUps.Col(13), 1.8f); FlashUntil = Time.realtimeSinceStartup + .5f; FlashCol = new Color(.3f, .45f, .9f); break;
+            }
+        }
+        public static void ClearClientDebuffs() { BlindUntil = DeafUntil = BasicUntil = DizzyUntil = AnchorUntil = 0f; }
+        bool wasDeaf;
 
         public NetworkVariable<int> BoxMask = new NetworkVariable<int>();   // bit i = la caja i está sin reponer
         public NetworkList<Hazard> Hazards;
@@ -38,6 +54,8 @@ namespace JetSkiRivals.Net
 
         void Awake() { Instance = this; Hazards = new NetworkList<Hazard>(); PowerUps.Build(); }
         public override void OnNetworkSpawn() { Instance = this; if (IsServer) boxBack = new double[PowerUps.Boxes.Length]; }
+        public override void OnNetworkDespawn() { ClearClientDebuffs(); RestoreVolume(); }
+        void RestoreVolume() { if (!wasDeaf) return; wasDeaf = false; AudioListener.volume = GameAudio.Enabled ? GameAudio.MasterVolume : 0f; }
 
         public void ServerReset()
         {
@@ -88,23 +106,25 @@ namespace JetSkiRivals.Net
         void FixedUpdate()
         {
             if (!IsServer || !IsSpawned) return; var rs = RoomState.Instance; if (rs == null) return;
-            if (!(rs.ItemsOn.Value && rs.Phase.Value == 2 && rs.CanDrive)) { if (rs.Phase.Value != 2 && (srv.Count > 0 || Hazards.Count > 0 || BoxMask.Value != 0 || ghosts.Count > 0)) ServerReset(); return; }
+            if (!(rs.BoxesOn && rs.Phase.Value == 2 && rs.CanDrive)) { if (rs.Phase.Value != 2 && (srv.Count > 0 || Hazards.Count > 0 || BoxMask.Value != 0 || ghosts.Count > 0)) ServerReset(); return; }
             double now = NetworkManager.ServerTime.Time; float dt = Time.fixedDeltaTime; var skis = PlayerSki.Registry.All; var boxes = PowerUps.Boxes;
             for (int gi = ghosts.Count - 1; gi >= 0; gi--) if (now > ghosts[gi].until) { SetGhost(ghosts[gi], false); ghosts.RemoveAt(gi); }
             TestStep(rs, now, skis);
 
             // --- cajas: se reponen a los pocos segundos; quien pasa sin objeto se lleva uno ---
-            int mask = BoxMask.Value, nm = mask;
+            int mask = BoxMask.Value, nm = mask; bool turboMode = rs.Mode.Value == 1; int itemMask = rs.ItemMask.Value;
             for (int i = 0; i < boxes.Length; i++) if ((nm & (1 << i)) != 0 && now >= boxBack[i]) nm &= ~(1 << i);
             float r2 = PowerUps.BoxRadius * PowerUps.BoxRadius;
             foreach (var s in skis)
             {
-                if (s == null || s.finishedServer || s.Item.Value != 0) continue; var sp = s.transform.position;
+                if (s == null || s.finishedServer || (!turboMode && s.Item.Value != 0)) continue; var sp = s.transform.position;
                 for (int i = 0; i < boxes.Length; i++)
                 {
                     if ((nm & (1 << i)) != 0) continue; var b = boxes[i]; float dx = b.x - sp.x, dz = b.z - sp.z; if (dx * dx + dz * dz > r2) continue;
-                    s.Item.Value = PowerUps.Roll(Mathf.Max(1, s.RaceRank.Value) - 1, skis.Count, rng); s.ItemAt.Value = now + PowerUps.RevealSecs;
-                    nm |= 1 << i; boxBack[i] = now + PowerUps.BoxRespawn; FxRpc(7, b, s.Slot.Value); Debug.Log($"[JSR] OBJETO {s.Alias.Value} recibe {PowerUps.Name(s.Item.Value)} (puesto {s.RaceRank.Value}/{skis.Count})"); break;
+                    nm |= 1 << i; boxBack[i] = now + PowerUps.BoxRespawn; FxRpc(7, b, s.Slot.Value);
+                    if (turboMode) { s.Ctl.RefillTurbo(); FxRpc(11, b, s.Slot.Value); Debug.Log($"[JSR] CAJA DE TURBO {s.Alias.Value}: turbo lleno"); break; }   // modo TURBO: la caja llena todo el turbo
+                    s.Item.Value = PowerUps.Roll(Mathf.Max(1, s.RaceRank.Value) - 1, skis.Count, rng, itemMask); s.ItemAt.Value = now + PowerUps.RevealSecs;
+                    Debug.Log($"[JSR] OBJETO {s.Alias.Value} recibe {PowerUps.Name(s.Item.Value)} (puesto {s.RaceRank.Value}/{skis.Count})"); break;
                 }
             }
             if (nm != mask) BoxMask.Value = nm;
@@ -159,13 +179,30 @@ namespace JetSkiRivals.Net
         {
             if (victim.Shield.Value) { victim.Shield.Value = false; victim.shieldEnd = 0; FxRpc(6, at, victim.Slot.Value); Debug.Log($"[JSR] GOLPE {what} bloqueado por el escudo de {victim.Alias.Value}"); return; }
             if (!victim.Ctl.Hit(PowerUps.StunSecs)) return;
+            Credit(by);
             FxRpc(5, at, victim.Slot.Value); Debug.Log($"[JSR] GOLPE {what} de {(by != null ? by.Alias.Value.ToString() : "?")} a {victim.Alias.Value}");
+        }
+
+        static void Credit(PlayerSki by) { if (by != null && !by.IsBot) by.StatRpc(1, 0); }
+
+        /// <summary>Un escudo frena el efecto de un rival: se rompe y listo.</summary>
+        bool Blocked(PlayerSki o)
+        {
+            if (!o.Shield.Value) return false;
+            o.Shield.Value = false; o.shieldEnd = 0; FxRpc(6, o.transform.position, o.Slot.Value); return true;
+        }
+
+        void DropBarrel(PlayerSki s, float back, float side)
+        {
+            var tr = s.transform; var pos = tr.position - tr.forward * back + tr.right * side; pos.y = WaveField.Height(pos.x, pos.z) + .3f;
+            var h = new Srv { id = nextId++, kind = PowerUps.Barrel, owner = s.Slot.Value, target = -1, life = PowerUps.MineLife, pos = pos, yaw = 0 };
+            srv.Add(h); Hazards.Add(new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)s.Slot.Value, pos = pos, yaw = 0 }); FxRpc(2, pos, s.Slot.Value);
         }
 
         /// <summary>Usa el objeto de una moto (persona o bot). Solo servidor.</summary>
         public void ServerUse(PlayerSki s)
         {
-            if (!IsServer || !IsSpawned || s == null) return; var rs = RoomState.Instance; if (rs == null || !rs.ItemsOn.Value || rs.Phase.Value != 2 || !rs.CanDrive || s.finishedServer) return;
+            if (!IsServer || !IsSpawned || s == null) return; var rs = RoomState.Instance; if (rs == null || !rs.HandItems || rs.Phase.Value != 2 || !rs.CanDrive || s.finishedServer) return;
             int it = s.Item.Value; double now = NetworkManager.ServerTime.Time; if (it == 0 || now < s.ItemAt.Value) return;
             int slot = s.Slot.Value; var tr = s.transform;
             switch (it)
@@ -178,24 +215,49 @@ namespace JetSkiRivals.Net
                     var h = new Srv { id = nextId++, kind = PowerUps.Torpedo, owner = slot, target = tgt != null ? tgt.Slot.Value : -1, speed = PowerUps.TorpedoSpeed, life = PowerUps.TorpedoLife, pos = pos, yaw = tr.eulerAngles.y, idx = TrackData.NearestGlobal(pos) };
                     srv.Add(h); Hazards.Add(new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)slot, pos = pos, yaw = h.yaw }); FxRpc(1, pos, slot); break;
                 }
-                case PowerUps.Barrel:
-                {
-                    var pos = tr.position - tr.forward * 4.8f; pos.y = WaveField.Height(pos.x, pos.z) + .3f;
-                    var h = new Srv { id = nextId++, kind = PowerUps.Barrel, owner = slot, target = -1, life = PowerUps.MineLife, pos = pos, yaw = 0 };
-                    srv.Add(h); Hazards.Add(new Hazard { id = h.id, kind = (byte)h.kind, owner = (byte)slot, pos = pos, yaw = 0 }); FxRpc(2, pos, slot); break;
-                }
+                case PowerUps.Barrel: DropBarrel(s, 4.8f, 0f); break;
+                case PowerUps.Triple: DropBarrel(s, 4.8f, -1.6f); DropBarrel(s, 8.6f, 1.6f); DropBarrel(s, 12.4f, -1.2f); break;
                 case PowerUps.Shield: s.Shield.Value = true; s.shieldEnd = now + PowerUps.ShieldSecs; FxRpc(3, tr.position, slot); break;
                 case PowerUps.Storm:
                     FxRpc(4, tr.position, slot);
                     foreach (var o in PlayerSki.Registry.All)
                     {
                         if (o == null || o == s || o.finishedServer || o.RaceRank.Value >= s.RaceRank.Value) continue;   // solo los que van delante
-                        if (o.Shield.Value) { o.Shield.Value = false; o.shieldEnd = 0; FxRpc(6, o.transform.position, o.Slot.Value); } else { o.Ctl.Slow(PowerUps.SlowSecs); FxRpc(8, o.transform.position, o.Slot.Value); }
+                        if (o.Shield.Value) { o.Shield.Value = false; o.shieldEnd = 0; FxRpc(6, o.transform.position, o.Slot.Value); } else { o.Ctl.Slow(PowerUps.SlowSecs); FxRpc(8, o.transform.position, o.Slot.Value); Credit(s); }
                         AddGhost(s, o, now + PowerUps.GhostSecs);
                     }
                     break;
+                case PowerUps.Recharge: s.Ctl.RefillTurbo(); FxRpc(11, tr.position, slot); break;
+                case PowerUps.FreeTurbo: s.Ctl.GiveFreeTurbo(PowerUps.FreeTurboSecs); FxRpc(12, tr.position, slot); break;
+                case PowerUps.Blind: case PowerUps.Deaf: case PowerUps.Dizzy: case PowerUps.Anchor:
+                {
+                    var t = PickTarget(s, tr.position, true); FxRpc(13, tr.position, slot);
+                    if (t != null && !Blocked(t))
+                    {
+                        float secs = it == PowerUps.Blind ? PowerUps.BlindSecs : it == PowerUps.Deaf ? PowerUps.DeafSecs : it == PowerUps.Dizzy ? PowerUps.DizzySecs : PowerUps.AnchorSecs;
+                        if (it == PowerUps.Dizzy) t.Ctl.MakeDizzy(secs); else if (it == PowerUps.Anchor) t.Ctl.Slow(secs, PowerUps.AnchorK);
+                        t.DebuffRpc(it, secs); Credit(s);
+                    }
+                    break;
+                }
+                case PowerUps.Basic:
+                    FxRpc(13, tr.position, slot);
+                    foreach (var o in PlayerSki.Registry.All)
+                    {
+                        if (o == null || o == s || o.finishedServer || o.RaceRank.Value >= s.RaceRank.Value) continue;   // los que van delante
+                        if (Blocked(o)) continue; o.basicEnd = now + PowerUps.BasicSecs; o.DebuffRpc(PowerUps.Basic, PowerUps.BasicSecs); Credit(s);
+                    }
+                    break;
+                case PowerUps.Bolt:
+                    foreach (var o in PlayerSki.Registry.All)
+                    {
+                        if (o == null || o == s || o.finishedServer || o.RaceRank.Value != 1) continue;   // el que va primero
+                        FxRpc(10, o.transform.position, o.Slot.Value); HitSki(o, o.transform.position, s, "rayo");
+                    }
+                    break;
+                case PowerUps.Coins: { int n = rng.Next(40, 121); FxRpc(7, tr.position, slot); if (!s.IsBot) s.StatRpc(2, n); break; }
             }
-            Debug.Log($"[JSR] OBJETO {s.Alias.Value} usa {PowerUps.Name(it)}"); s.Item.Value = 0;
+            Debug.Log($"[JSR] OBJETO {s.Alias.Value} usa {PowerUps.Name(it)}"); s.Item.Value = 0; if (!s.IsBot) s.StatRpc(0, 0);
         }
 
         // ---------------- clientes: efectos ----------------
@@ -223,6 +285,10 @@ namespace JetSkiRivals.Net
                 case 7: Burst(pos, new Color(1f, .95f, .5f), false, .5f); if (mine) GameAudio.Play(GameAudio.Pickup, .9f); break;
                 case 9: Burst(pos, new Color(1f, .55f, .15f), true, .7f); SoundAt(GameAudio.Boom, pos, mine, .7f); break;
                 case 8: if (mine) { FlashUntil = Time.realtimeSinceStartup + .6f; FlashCol = new Color(.6f, .35f, 1f); TrackFeaturesView.Banner("¡OLEADA! Vas más lento", PowerUps.Col(5), 1.6f); } break;
+                case 10: Burst(pos, new Color(1f, .95f, .5f), true, 1.2f); SoundAt(GameAudio.Boom, pos, mine, 1f); if (mine) { FlashUntil = Time.realtimeSinceStartup + .6f; FlashCol = new Color(1f, .95f, .5f); TrackFeaturesView.Banner("¡RAYO! Te pegó el rayo", UI.UiKit.Bad, 1.5f); } break;
+                case 11: Burst(pos, new Color(1f, .55f, .12f), false, .6f); if (mine) { GameAudio.Play(GameAudio.Boost, .8f); TrackFeaturesView.Banner("¡TURBO LLENO!", PowerUps.Col(6), 1.4f); } break;
+                case 12: if (mine) { GameAudio.Play(GameAudio.Boost, .8f); TrackFeaturesView.Banner("¡TURBO INFINITO!  5 s", PowerUps.Col(7), 1.8f); } break;
+                case 13: SoundAt(GameAudio.Launch, pos, mine, .6f); break;
             }
         }
 
@@ -249,6 +315,20 @@ namespace JetSkiRivals.Net
         GameObject[] boxObjs; readonly Dictionary<int, GameObject> hazVis = new Dictionary<int, GameObject>(); readonly List<int> gone = new List<int>();
         int lastItem; bool revealed; float nextTick;
 
+        // sordera: baja todo el volumen mientras dura; si termina la carrera se restaura enseguida
+        MaterialPropertyBlock turboTint; int tintMode = -1;
+        void ClientEffectsUpdate(RoomState rs, int phase)
+        {
+            bool deaf = phase == 2 && Time.realtimeSinceStartup < DeafUntil;
+            if (!deaf && phase != 2) ClearClientDebuffs();
+            if (deaf != wasDeaf) { wasDeaf = deaf; AudioListener.volume = GameAudio.Enabled ? GameAudio.MasterVolume * (deaf ? .05f : 1f) : 0f; }
+            if (boxObjs != null && tintMode != rs.Mode.Value)   // las cajas del modo TURBO son naranjas
+            {
+                tintMode = rs.Mode.Value; if (turboTint == null) turboTint = new MaterialPropertyBlock(); turboTint.Clear(); if (tintMode == 1) { turboTint.SetColor("_BaseColor", new Color(1f, .55f, .12f)); turboTint.SetColor("_EmissionColor", new Color(1f, .5f, .1f) * .9f); }
+                foreach (var go in boxObjs) foreach (var r in go.GetComponentsInChildren<Renderer>(true)) { if (tintMode == 1) r.SetPropertyBlock(turboTint); else r.SetPropertyBlock(null); }
+            }
+        }
+
         void EnsureBoxes()
         {
             if (boxObjs != null || boxTemplate == null) return;
@@ -258,8 +338,8 @@ namespace JetSkiRivals.Net
 
         void Update()
         {
-            var rs = RoomState.Instance; if (rs == null || !IsSpawned) return; bool on = rs.ItemsOn.Value; int phase = rs.Phase.Value; bool show = on && (phase == 1 || phase == 2); float t = Time.time, dt = Time.deltaTime;
-            EnsureBoxes();
+            var rs = RoomState.Instance; if (rs == null || !IsSpawned) return; bool on = rs.BoxesOn; int phase = rs.Phase.Value; bool show = on && (phase == 1 || phase == 2); float t = Time.time, dt = Time.deltaTime;
+            EnsureBoxes(); ClientEffectsUpdate(rs, phase);
             if (boxObjs != null)
             {
                 int mask = BoxMask.Value;

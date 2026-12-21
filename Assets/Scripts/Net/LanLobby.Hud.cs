@@ -67,7 +67,11 @@ namespace JetSkiRivals.Net
             }
             double raceT = now - rs.GoTime.Value;
             if (Time.realtimeSinceStartup < PowerUpManager.FlashUntil) { float fa = Mathf.Clamp01((PowerUpManager.FlashUntil - Time.realtimeSinceStartup) / .6f) * .38f; var fc = PowerUpManager.FlashCol; var oc = GUI.color; GUI.color = new Color(fc.r, fc.g, fc.b, fa); GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture); GUI.color = oc; }
-            if (rs.ItemsOn.Value && me != null) DrawItemSlot(me, W >= 1100 ? 304 : W / 2 + 160, 14);
+            float ix0 = W >= 1100 ? 304 : W / 2 + 160;
+            if (rs.HandItems && me != null) DrawItemSlot(me, ix0, 14);
+            else if (rs.Mode.Value == 1) UiKit.Pill(new Rect(ix0, 14, W >= 1100 ? 178 : 236, 40), "NARANJA = TURBO LLENO", 13, PowerUps.Col(6));
+            if (rs.BoxesOn && me != null) DrawEffectChips(ix0, rs.HandItems ? 150f : 60f);
+            DrawBlindOverlay(W, H);
             if (me != null)
             {
                 int gates = me.RaceGates.Value, lapNow = Mathf.Min(laps, gates / N + 1); bool fin = me.FinishTime.Value >= 0;
@@ -80,8 +84,8 @@ namespace JetSkiRivals.Net
                 // --- velocímetro y turbo (abajo a la izquierda) ---
                 float bx = LocalInput.IsTouchDevice ? W / 2 - 146 : 14, by = H - 150; UiKit.Panel(new Rect(bx, by, 292, 136), true);
                 UiKit.Label(new Rect(bx + 18, by + 4, 170, 60), Mathf.RoundToInt(me.SpeedKmh).ToString(), 52, UiKit.White, TextAnchor.MiddleRight, true, true); UiKit.Label(new Rect(bx + 192, by + 22, 90, 36), "km/h", 20, UiKit.Mute, TextAnchor.MiddleLeft);
-                bool tOn = me.TurboOn.Value; var tc = tOn ? Color.Lerp(UiKit.Orange, UiKit.Gold, Mathf.PingPong(Time.time * 4f, 1f)) : UiKit.Cyan;
-                UiKit.Bar(new Rect(bx + 16, by + 70, 260, 26), me.TurboLevel.Value, tc); UiKit.Label(new Rect(bx + 16, by + 70, 260, 26), tOn ? "¡TURBO!" : "TURBO", 15, new Color(.02f, .07f, .12f), TextAnchor.MiddleCenter, true, false, false);
+                bool tOn = me.TurboOn.Value, tLock = me.TurboLocked.Value; var tc = tLock ? new Color(.55f, .6f, .68f) : tOn ? Color.Lerp(UiKit.Orange, UiKit.Gold, Mathf.PingPong(Time.time * 4f, 1f)) : UiKit.Cyan;
+                UiKit.Bar(new Rect(bx + 16, by + 70, 260, 26), me.TurboLevel.Value, tc); UiKit.Label(new Rect(bx + 16, by + 70, 260, 26), tLock ? "RECARGANDO · soltá y apretá de nuevo" : tOn ? "¡TURBO!" : "TURBO", tLock ? 13 : 15, new Color(.02f, .07f, .12f), TextAnchor.MiddleCenter, true, false, false);
                 float lapT = (float)(now - me.LapStart.Value); if (fin || raceT < 0) lapT = 0;
                 UiKit.Label(new Rect(bx + 16, by + 102, 270, 26), $"Vuelta {Tm(lapT)}    Mejor {Tm(me.BestLap.Value)}", 16, UiKit.Mute, TextAnchor.MiddleLeft, false);
                 if (!fin && raceT > 3) { int idx = TrackData.NearestGlobal(me.transform.position); bool wrong = me.SpeedKmh > 8f && Vector3.Dot(me.transform.forward, TrackData.Tan[idx]) < -.3f; wrongWayT = wrong ? wrongWayT + Time.deltaTime : 0; }
@@ -120,7 +124,7 @@ namespace JetSkiRivals.Net
             UiKit.Label(new Rect(box.x - 40, box.yMax + 1, bw + 40, 20), (Championship.Racing ? $"COPA {Championship.Round + 1}/{Championship.Rounds} · " : "") + TrackData.Names[TrackData.Current], 13, UiKit.Mute, TextAnchor.MiddleRight, true);
             for (int i = 0; i < TrackData.Pts.Length; i += 3) Dot(map(TrackData.Pts[i]), 3f, new Color(1, 1, 1, .7f));
             TrackFeatures.Build(); foreach (var z in TrackFeatures.Pads) Dot(map(z.c), 6f, new Color(.3f, .95f, 1f)); foreach (var z in TrackFeatures.Ramps) Dot(map(z.c), 7f, new Color(1f, .5f, .1f));
-            if (RoomState.Instance != null && RoomState.Instance.ItemsOn.Value) { PowerUps.Build(); foreach (var b in PowerUps.Boxes) Dot(map(b), 3.5f, new Color(1f, 1f, .55f, .95f)); }
+            if (RoomState.Instance != null && RoomState.Instance.BoxesOn) { PowerUps.Build(); var bc = RoomState.Instance.Mode.Value == 1 ? new Color(1f, .6f, .15f, .95f) : new Color(1f, 1f, .55f, .95f); foreach (var b in PowerUps.Boxes) Dot(map(b), 3.5f, bc); }
             Dot(map(TrackData.GatePos[0]), 8f, UiKit.Gold);
             foreach (var s in skis) { bool mine = s == me; Dot(map(s.transform.position), mine ? 13f : 9f, mine ? Color.white : Color.black); Dot(map(s.transform.position), mine ? 9f : 6f, SkiVisual.Team[Mathf.Clamp(s.ColorIndex.Value, 0, 3)]); }
         }
@@ -134,24 +138,32 @@ namespace JetSkiRivals.Net
             if (it == 0) { UiKit.Label(new Rect(r.x, r.y + 18, r.width, 26), "OBJETO", 16, UiKit.Mute, TextAnchor.MiddleCenter); UiKit.Label(new Rect(r.x, r.y + 44, r.width, 40), "Pasá por\nuna caja", 14, UiKit.Mute, TextAnchor.MiddleCenter, false, false, false); }
             else
             {
-                int show = rolling ? 1 + ((int)(Time.time * 14f) % 5) : it; DrawItemIcon(new Rect(r.x + 14, r.y + 8, r.width - 28, 54), show);
-                UiKit.Label(new Rect(r.x, r.y + 64, r.width, 28), rolling ? "..." : PowerUps.Name(it), 17, PowerUps.Col(show), TextAnchor.MiddleCenter);
+                int show = rolling ? 1 + ((int)(Time.time * 14f) % 15) : it; var pc = PowerUps.Col(show); string pn = rolling ? "..." : PowerUps.Name(it);
+                UiKit.Disc(new Vector2(r.center.x, r.y + 36), 29, new Color(pc.r, pc.g, pc.b, .25f)); UiKit.Icon(new Rect(r.x + 24, r.y + 12, r.width - 48, 48), UiKit.ItemIcon(show), pc);
+                UiKit.Label(new Rect(r.x, r.y + 64, r.width, 28), pn, pn.Length > 8 ? 13 : 17, pc, TextAnchor.MiddleCenter);
                 if (!rolling) UiKit.Label(new Rect(r.x - 10, r.yMax + 1, r.width + 20, 22), LocalInput.IsTouchDevice ? "tocá OBJETO" : "ESPACIO / E", 14, UiKit.Mute, TextAnchor.MiddleCenter, false);
             }
             if (me.Shield.Value) UiKit.Pill(new Rect(x, y + 98, 160, 30), "ESCUDO ACTIVO", 14, PowerUps.Col(4));
             if (me.Stunned.Value) UiKit.Pill(new Rect(x, y + 98, 160, 30), "¡GOLPEADO!", 15, UiKit.Bad);
         }
 
-        static void DrawItemIcon(Rect r, int it)
+        /// <summary>Efectos de power-ups que me afectan ahora (cada uno con los segundos que quedan).</summary>
+        void DrawEffectChips(float x, float y)
         {
-            var c = r.center; var col = PowerUps.Col(it);
-            switch (it)
+            float t = Time.realtimeSinceStartup; void Chip(string txt, float until, int id) { float left = until - t; if (left <= 0f) return; UiKit.Pill(new Rect(x, y, 170, 30), $"{txt}  {Mathf.CeilToInt(left)} s", 14, PowerUps.Col(id)); y += 34; }
+            Chip("SIN MEJORAS", PowerUpManager.BasicUntil, 10); Chip("MAREO", PowerUpManager.DizzyUntil, 14); Chip("ANCLA", PowerUpManager.AnchorUntil, 13); Chip("SORDERA", PowerUpManager.DeafUntil, 9); Chip("CEGUERA", PowerUpManager.BlindUntil, 8);
+        }
+
+        /// <summary>CEGUERA: manchas de tinta que tapan la pantalla (se van aclarando al final).</summary>
+        void DrawBlindOverlay(float W, float H)
+        {
+            float left = PowerUpManager.BlindUntil - Time.realtimeSinceStartup; if (left <= 0f || Event.current.type != EventType.Repaint) return;
+            float a = Mathf.Clamp01(left / 1.2f); var old = GUI.color; GUI.color = new Color(.05f, .03f, .12f, .42f * a); GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture); GUI.color = old;
+            for (int i = 0; i < 11; i++)
             {
-                case 1: UiKit.Label(r, ">>>", 44, col, TextAnchor.MiddleCenter, true, true); break;
-                case 2: Box(new Rect(c.x - 26, c.y - 7, 40, 14), col); UiKit.Disc(new Vector2(c.x + 16, c.y), 10, Color.white); Box(new Rect(c.x - 26, c.y - 15, 8, 30), new Color(col.r * .7f, col.g * .7f, col.b * .7f)); break;
-                case 3: Box(new Rect(c.x - 15, c.y - 24, 30, 48), col); Box(new Rect(c.x - 15, c.y - 12, 30, 6), new Color(.1f, .1f, .1f)); Box(new Rect(c.x - 15, c.y + 6, 30, 6), new Color(.1f, .1f, .1f)); break;
-                case 4: UiKit.Disc(c, 25, col); UiKit.Disc(c, 17, new Color(.04f, .1f, .18f, .95f)); UiKit.Disc(c, 10, new Color(col.r, col.g, col.b, .55f)); break;
-                case 5: UiKit.Label(r, "~~~", 46, col, TextAnchor.MiddleCenter, true, true); break;
+                float fx = Mathf.Abs(Mathf.Sin(i * 12.9898f + 1.3f)), fy = Mathf.Abs(Mathf.Sin(i * 78.233f + .7f)), fr = .5f + Mathf.Abs(Mathf.Sin(i * 4.1f)) * .6f;
+                float grow = Mathf.Clamp01((PowerUps.BlindSecs - left) / .35f + .35f); float rad = Mathf.Min(W, H) * .22f * fr * Mathf.Min(1f, grow);
+                var c = new Vector2(W * (.08f + .84f * fx), H * (.1f + .8f * fy)); UiKit.Disc(c, rad, new Color(.07f, .04f, .16f, .93f * a)); UiKit.Disc(c + new Vector2(rad * .25f, -rad * .3f), rad * .18f, new Color(.4f, .3f, .6f, .35f * a));
             }
         }
 
@@ -189,6 +201,13 @@ namespace JetSkiRivals.Net
                 cy += 44; pos++;
             }
             if (Championship.Racing) DrawCupStanding(new Rect(lx - 6, r.y + 300, tw + 14, ph - 320));
+            else if (Profile.Last.xp > 0)
+            {
+                var xr = new Rect(lx - 6, r.y + ph - 128, tw + 14, 96); UiKit.Card(xr, Profile.Last.levelUps > 0); Profile.XpInLevel(out int xcur, out int xneed);
+                UiKit.Label(new Rect(xr.x + 18, xr.y + 6, 220, 32), "NIVEL " + Profile.Last.level, 26, UiKit.Gold, TextAnchor.MiddleLeft, true, true);
+                UiKit.Label(new Rect(xr.x + 150, xr.y + 8, xr.width - 168, 28), Profile.Last.levelUps > 0 ? "¡SUBISTE DE NIVEL!  +" + Profile.Last.xp + " XP" : "+" + Profile.Last.xp + " XP en esta carrera", 18, Profile.Last.levelUps > 0 ? UiKit.Good : UiKit.White, TextAnchor.MiddleRight);
+                UiKit.Bar(new Rect(xr.x + 18, xr.y + 48, xr.width - 36, 20), xcur / (float)xneed, UiKit.Cyan); UiKit.Label(new Rect(xr.x + 18, xr.y + 48, xr.width - 36, 20), $"{xcur} / {xneed} XP", 14, UiKit.White, TextAnchor.MiddleCenter, true, false, false);
+            }
             // --- premio ---
             float px = r.x + pw * .60f + 20, pwid = pw * .40f - 50, py = r.y + 86; var rw = Profile.Last;
             UiKit.Card(new Rect(px, py, pwid, 330), false); UiKit.Label(new Rect(px + 20, py + 10, pwid - 40, 30), "TU PREMIO", 16, UiKit.Mute);
