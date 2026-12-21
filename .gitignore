@@ -33,3 +33,5 @@ crashlytics-build.properties
 # Ícono del juego: imagen aportada por el usuario, origen/licencia sin verificar
 /Assets/Art/Icono/
 /Assets/Art/Icono.meta
+
+Extras_sin_publicar/
