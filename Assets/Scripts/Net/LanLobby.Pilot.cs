@@ -25,29 +25,24 @@ namespace JetSkiRivals.Net
             for (int i = 0; i < PilotLook.Presets.Length; i++) { if (UiKit.Button(new Rect(ix + i * (cw + 6), cy, cw, 40), PilotLook.Presets[i].name, i == pi ? K.Primary : K.Dark, true, 14)) look = PilotLook.Presets[i].look; }
             cy += 50;
 
-            pilotTab = UiKit.Seg(new Rect(ix, cy, iw, 44), new[] { "CUERPO", "CARA Y PELO", "ROPA" }, pilotTab, 19); cy += 54;
+            pilotTab = UiKit.Seg(new Rect(ix, cy, iw, 44), new[] { "CARA Y PELO", "ROPA Y EXTRAS" }, pilotTab, 19); cy += 54;
             int g = PilotLook.Get(look, PilotLook.F.Gender);
             if (pilotTab == 0)
             {
                 look = SegRow(ix, ref cy, iw, "GÉNERO", PilotLook.GenderName, look, PilotLook.F.Gender);
-                look = SegRow(ix, ref cy, iw, "COMPLEXIÓN", PilotLook.BuildName, look, PilotLook.F.Build);
-                look = SegRow(ix, ref cy, iw, "ALTURA", PilotLook.HeightName, look, PilotLook.F.Height);
                 look = SwatchRow(ix, ref cy, iw, "PIEL", PilotLook.SkinSwatch, PilotLook.SkinName, look, PilotLook.F.Skin);
-            }
-            else if (pilotTab == 1)
-            {
-                look = SegRow(ix, ref cy, iw, "PEINADO", PilotLook.HairName, look, PilotLook.F.Hair, 15);
+                look = SegRow(ix, ref cy, iw, "PEINADO", PilotLook.HairName, look, PilotLook.F.Hair, 17);
                 look = SwatchRow(ix, ref cy, iw, "COLOR DE PELO", PilotLook.HairSwatch, PilotLook.HairColName, look, PilotLook.F.HairCol);
                 if (g == 0) look = SegRow(ix, ref cy, iw, "BARBA", new[] { "Sin barba", "Con barba" }, look, PilotLook.F.Beard);
-                look = SegRow(ix, ref cy, iw, "LENTES", PilotLook.GlassName, look, PilotLook.F.Glass);
             }
             else
             {
-                look = SegRow(ix, ref cy, iw, "ROPA DE ARRIBA", PilotLook.TopName, look, PilotLook.F.Top);
+                look = SegRow(ix, ref cy, iw, "GORRA, CASCO O VINCHA", PilotLook.HatName, look, PilotLook.F.Hat);
+                look = SegRow(ix, ref cy, iw, "LENTES", PilotLook.GlassName, look, PilotLook.F.Glass);
                 var sh = new Color[PilotLook.ShortsCol.Length]; for (int i = 0; i < sh.Length; i++) sh[i] = i == 0 ? new Color(.03f, .55f, .62f) : PilotLook.ShortsCol[i];
                 look = SwatchRow(ix, ref cy, iw, "BERMUDA", sh, PilotLook.ShortsName, look, PilotLook.F.Shorts);
-                look = SegRow(ix, ref cy, iw, "GORRA, CASCO O VINCHA", PilotLook.HatName, look, PilotLook.F.Hat);
-                UiKit.Label(new Rect(ix, cy, iw, 40), "El color del chaleco o la remera, la llama del turbo y el color de la moto se eligen en TIENDA Y GARAJE.", 13, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true);
+                look = SegRow(ix, ref cy, iw, "ALTURA", PilotLook.HeightName, look, PilotLook.F.Height);
+                UiKit.Label(new Rect(ix, cy, iw, 40), "El chaleco, la llama del turbo y el color de la moto se eligen en TIENDA Y GARAJE.", 13, UiKit.Mute, TextAnchor.UpperLeft, false, false, true, true);
             }
             if (look != old) { Profile.SetLook(look); if (SkiVitrina.Instance) SkiVitrina.Instance.Refresh(); }
             if (UiKit.Button(new Rect(ix, y + H - 80 - 58, 200, 46), "← VOLVER", K.Ghost, true, 20)) screen = Screen_.Menu;

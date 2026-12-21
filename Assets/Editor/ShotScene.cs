@@ -23,11 +23,14 @@ public static class ShotScene
             var pf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/MotoJugador.prefab"); var ski = (GameObject)PrefabUtility.InstantiatePrefab(pf); ski.transform.position = new Vector3(0, WaveField.Height(0, -40) + .4f, -40);
             tod.SetImmediate(int.Parse(Arg("-tod", "1"))); if (tod.probe) tod.probe.RenderProbe(); typeof(TimeOfDay).GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(tod, null);
             var sv = ski.GetComponentInChildren<JetSkiRivals.Gameplay.SkiVisual>(); var pr = ski.GetComponentInChildren<JetSkiRivals.Gameplay.PilotRigs>(); sv.Apply(0); sv.ApplyVest(JetSkiRivals.Meta.Profile.VestCol[0]);
+            foreach (var ik in ski.GetComponentsInChildren<JetSkiRivals.Gameplay.RiderIK>(true)) ik.GetType().GetMethod("Awake", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(ik, null);
             int tw = 480, th = 420, n = JetSkiRivals.Meta.PilotLook.Presets.Length; string mode = Arg("-modo", "cara"); var sheet = new Texture2D(tw * 4, th * ((n + 3) / 4), TextureFormat.RGB24, false);
             for (int i = 0; i < n; i++)
             {
                 int look = i < n ? JetSkiRivals.Meta.PilotLook.Presets[i].look : 0; string lk = Arg("-look", ""); if (lk != "") look = int.Parse(lk) + 0 * i;
                 pr.Apply(look);
+                if (Arg("-solovest", "0") == "1") { var rgS = pr.rigs[JetSkiRivals.Meta.PilotLook.Get(look, JetSkiRivals.Meta.PilotLook.F.Gender)]; rgS.body.enabled = false; }
+                if (Arg("-noik", "0") != "1") foreach (var ik in ski.GetComponentsInChildren<JetSkiRivals.Gameplay.RiderIK>(false)) ik.GetType().GetMethod("LateUpdate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(ik, null);
                 Transform head = null; foreach (var t in ski.GetComponentsInChildren<Transform>(false)) if (t.name == "Head") head = t;
                 Vector3 c = head.position + Vector3.up * (mode == "cara" ? .02f : -.25f); Vector3 dir = mode == "cara" ? new Vector3(.55f, .12f, 1f) : mode == "lado" ? new Vector3(1f, .1f, .1f) : new Vector3(-.5f, .35f, -1f);
                 cam.transform.position = c + dir.normalized * (mode == "cara" ? 1.05f : 2.4f); cam.transform.LookAt(c); cam.fieldOfView = mode == "cara" ? 30 : 38; ws.transform.position = new Vector3(c.x, 0, c.z); Shader.SetGlobalFloat("_JSRWaveTime", (float)WaveField.Time);
@@ -39,6 +42,7 @@ public static class ShotScene
         if (Arg("-moto", "0") == "1")
         {
             var pf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/MotoJugador.prefab"); var ski = (GameObject)PrefabUtility.InstantiatePrefab(pf); ski.transform.position = new Vector3(0, WaveField.Height(0, -40) + .4f, -40);
+            foreach (var ik in ski.GetComponentsInChildren<JetSkiRivals.Gameplay.RiderIK>()) { ik.GetType().GetMethod("Awake", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(ik, null); ik.GetType().GetMethod("LateUpdate", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(ik, null); }
             tod.SetImmediate(int.Parse(Arg("-tod", "1"))); if (tod.probe) tod.probe.RenderProbe(); typeof(TimeOfDay).GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(tod, null);
             Vector3 c = ski.transform.position + Vector3.up * .3f; var dirs = new[] { new Vector3(1, .25f, 0), new Vector3(.8f, .35f, .9f), new Vector3(-.8f, .35f, -1f), new Vector3(0, 1.4f, -.7f) }; float[] dist = { 5.2f, 5f, 5f, 4.6f };
             var sheet = new Texture2D(W * 2, H * 2, TextureFormat.RGB24, false);
