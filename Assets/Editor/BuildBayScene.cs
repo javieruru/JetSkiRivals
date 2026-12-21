@@ -147,7 +147,7 @@ public static partial class BuildBayScene
         var ck = new Texture2D(16, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point }; for (int y = 0; y < 2; y++) for (int x = 0; x < 16; x++) ck.SetPixel(x, y, ((x + y) % 2 == 0) ? Color.white : Color.black); ck.Apply();
         File.WriteAllBytes("Assets/Materials/Cuadros.png", ck.EncodeToPNG()); AssetDatabase.ImportAsset("Assets/Materials/Cuadros.png"); var cki = (TextureImporter)AssetImporter.GetAtPath("Assets/Materials/Cuadros.png"); cki.filterMode = FilterMode.Point; cki.SaveAndReimport();
         mChk = Lamp(Lit2("Meta_cuadros", Color.white, .3f), new Color(.8f, .85f, 1f)); mChk.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Materials/Cuadros.png")); mChk.SetTextureScale("_BaseMap", new Vector2(6, 1)); EditorUtility.SetDirty(mChk);
-        BuildFeatureAssets();
+        BuildFeatureAssets(); BuildDecorAssets();
 
         circuitRoots.Clear(); int cnt = JetSkiRivals.Race.TrackData.CircuitCount;
         for (int id = 0; id < cnt; id++)
@@ -203,7 +203,7 @@ public static partial class BuildBayScene
             for (int side = -1; side <= 1; side += 2)
             {
                 var m = side < 0 ? red : green; Vector3 p = pts[i] + rgt[i] * hw * side;
-                Prim(PrimitiveType.Sphere, root, "Boya", p + Vector3.up * .15f, new Vector3(1.3f, 1.3f, 1.3f), m); Prim(PrimitiveType.Cylinder, root, "Asta", p + Vector3.up * 1.4f, new Vector3(.1f, 1.2f, .1f), white); nb++;
+                LCone(root, p + Vector3.up * .8f, new Vector3(1.55f, 1.8f, 1.55f), m, default, false); L(PrimitiveType.Cylinder, root, p + Vector3.up * .55f, new Vector3(1.1f, .07f, 1.1f), white, default, false); L(PrimitiveType.Sphere, root, p + Vector3.up * 1.82f, new Vector3(.4f, .4f, .4f), white, default, false); nb++;
             }
         }
         // puertas de control
@@ -212,30 +212,29 @@ public static partial class BuildBayScene
         {
             Vector3 gp = JetSkiRivals.Race.TrackData.GatePos[g], f = JetSkiRivals.Race.TrackData.GateFwd[g], r = JetSkiRivals.Race.TrackData.GateRight[g]; float span = hw + 2.5f; bool start = g == 0;
             var gate = new GameObject(start ? "Meta" : "Puerta_" + g).transform; gate.SetParent(root, false);
-            foreach (int side in new[] { -1, 1 }) Prim(PrimitiveType.Cylinder, gate, "Poste", gp + r * span * side + Vector3.up * 3.6f, new Vector3(.7f, 3.6f, .7f), start ? white : orange);
-            var beam = Prim(PrimitiveType.Cube, gate, "Viga", gp + Vector3.up * 7f, new Vector3(span * 2f, start ? 1.4f : .7f, .5f), start ? chk : orange); beam.transform.rotation = Quaternion.LookRotation(f, Vector3.up);
+            if (start)
+            {
+                // arco inflable de salida: columnas blancas, viga azul con flechas y extremos a cuadros
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Prim(PrimitiveType.Cylinder, gate, "Columna", gp + r * span * side + Vector3.up * 4.4f, new Vector3(1.9f, 4.4f, 1.9f), white);
+                    var cap = Prim(PrimitiveType.Cube, gate, "Cuadros", gp + r * span * side + Vector3.up * 8.1f, new Vector3(3.2f, 2.5f, 2.2f), chk); cap.transform.rotation = Quaternion.LookRotation(f, Vector3.up);
+                }
+                var bm = Prim(PrimitiveType.Cube, gate, "Viga", gp + Vector3.up * 8.1f, new Vector3(span * 2f - 2.6f, 2.5f, 2f), dArch); bm.transform.rotation = Quaternion.LookRotation(f, Vector3.up);
+            }
+            else
+            {
+                foreach (int side in new[] { -1, 1 }) Prim(PrimitiveType.Cylinder, gate, "Poste", gp + r * span * side + Vector3.up * 3.6f, new Vector3(.7f, 3.6f, .7f), orange);
+                var beam = Prim(PrimitiveType.Cube, gate, "Viga", gp + Vector3.up * 7f, new Vector3(span * 2f, .7f, .5f), orange); beam.transform.rotation = Quaternion.LookRotation(f, Vector3.up);
+            }
             foreach (int dir in new[] { 1 })   // un solo cartel, legible al acercarse
             {
-                var tgo = new GameObject("Numero"); tgo.transform.SetParent(gate, false); tgo.transform.position = gp + Vector3.up * (start ? 10.4f : 9.2f) + f * .1f * dir; tgo.transform.rotation = Quaternion.LookRotation(f * dir, Vector3.up);
+                var tgo = new GameObject("Numero"); tgo.transform.SetParent(gate, false); tgo.transform.position = gp + Vector3.up * (start ? 11.2f : 9.2f) + f * .1f * dir; tgo.transform.rotation = Quaternion.LookRotation(f * dir, Vector3.up);
                 var tm = tgo.AddComponent<TextMesh>(); tm.text = start ? "META" : g.ToString(); tm.anchor = TextAnchor.MiddleCenter; tm.fontSize = 100; tm.characterSize = start ? .5f : .3f; tm.color = start ? Color.white : new Color(1f, .8f, .3f);
             }
         }
-        // islas dentro del circuito, palmeras y rocas
-        Scenery(id, out var isl, out var rks); var rnd = new System.Random(11 + id * 7);
-        foreach (var v in isl)
-        {
-            var c = new Vector3(v.x, 0, v.y);
-            var b = Prim(PrimitiveType.Sphere, root, "Isla", c + Vector3.down * 1.2f, new Vector3(v.z, 5.5f, v.w), sand, true); var mc = b.AddComponent<MeshCollider>(); mc.convex = true; Object.DestroyImmediate(b.GetComponent<SphereCollider>());
-            Prim(PrimitiveType.Sphere, root, "Pasto", c + Vector3.up * 0.9f, new Vector3(v.z * .55f, 2.2f, v.w * .55f), grass);
-            for (int k = 0; k < 4; k++)
-            {
-                float a = (float)rnd.NextDouble() * 6.28f, rr = (float)rnd.NextDouble() * .22f; Vector3 pb = c + new Vector3(Mathf.Cos(a) * v.z * rr, 1.8f, Mathf.Sin(a) * v.w * rr); float h = 4f + (float)rnd.NextDouble() * 2f;
-                var t = Prim(PrimitiveType.Cylinder, root, "Palmera", pb + Vector3.up * h / 2f, new Vector3(.35f, h / 2f, .35f), trunk); t.transform.rotation = Quaternion.Euler((float)rnd.NextDouble() * 12 - 6, 0, (float)rnd.NextDouble() * 12 - 6);
-                for (int L = 0; L < 7; L++) { var lf = Prim(PrimitiveType.Cube, root, "Hoja", pb + Vector3.up * (h + .2f), new Vector3(.5f, .08f, 3.4f), leaf); lf.transform.rotation = Quaternion.Euler(-18, L * 51f, 0); lf.transform.position = pb + Vector3.up * (h + .2f) + lf.transform.forward * 1.5f; }
-            }
-        }
-        foreach (var rp in rks)
-        { var rk = Prim(PrimitiveType.Sphere, root, "Roca", rp + Vector3.down * 1f, new Vector3(14 + Mathf.Abs(rp.x % 5), 9, 12), rock, true); rk.transform.rotation = Quaternion.Euler(0, rp.x, 0); }
+        // decorado temático (islas, arcos de roca, acantilados, puerto, ciudad…): ver BuildDecor.cs
+        Scenery(id, out var isl, out var rks); BuildDecor(id, root, isl, rks);
         var lhPos = isl.Count > 0 ? new Vector3(isl[0].x, 1.4f, isl[0].y) : new Vector3(10, 1.4f, 150);
         BuildFeatures(root, white, orange, lhPos);
         // la parrilla de salida tiene que caer sobre la pista: se comprueba para cada circuito

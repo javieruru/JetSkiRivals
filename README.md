@@ -6,6 +6,8 @@ Juego arcade de carreras de motos de agua en el Caribe, hecho con **Unity 6** (U
 - **Campeonato · Copa Caribe**: 4 carreras seguidas (una en cada circuito, 2 vueltas) contra Rayo, Coral y Tiburón; puntos 10-6-4-2, tabla acumulada, copa de oro/plata/bronce y gran premio de monedas al final (1.500 al campeón). El avance se guarda; hay 2 logros nuevos (campeón y copa perfecta).
 - **Modo POWER-UPS** (estilo Mario Kart): cajas de objetos en la pista con *impulso*, *torpedo* que persigue, *barril* explosivo, *escudo* y *oleada*.
 - **Rampas**, plataformas de impulso, monedas y barriles flotantes; tienda y garaje; piloto editable; 4 momentos del día.
+- **Escenarios temáticos**: Caribe (islas con arcos de roca y chozas), Manglar (acantilados de selva con cascadas), Laguna (puerto con yates y casas en la colina) y Arrecife (playa con sombrillas y ciudad al fondo); boyas cónicas y arco inflable de salida.
+- **Pilotos de dibujos animados**: hombre o mujer, complexión, altura, piel, peinado (7), barba, chaleco/remera/manga larga, bermuda tropical, gorra, casco, vincha y lentes; 8 personajes listos y botón «al azar».
 - **Multijugador LAN** Windows ↔ Android (misma Wi-Fi): crear sala, buscar salas o unirse por IP.
 - **Controles**: teclado, mando y, en el celular, 5 sistemas táctiles para probar (clásico, flechas, inclinar, joystick, mitades).
 - **Agua con física**: gotas con gravedad y ondas, corona al aterrizar, estela de espuma que crece con la velocidad (de color a elección en la tienda), fuegos artificiales al llegar a la meta.
@@ -93,4 +95,4 @@ La versión sale de `version.txt`. Para publicar: subí los archivos de `Builds/
 
 ## Créditos
 
-Ver [CREDITOS.md](CREDITOS.md). Pilotos: *Universal Base Characters* de Quaternius (CC0). Muelle: *Modular Wooden Pier* de Rico Cilliers (Poly Haven, CC0). Agua, cielo, música, sonidos, interfaz y el resto de los elementos se generan por código.
+Ver [CREDITOS.md](CREDITOS.md). Pilotos y escenarios: generados por código. Muelle: *Modular Wooden Pier* de Rico Cilliers (Poly Haven, CC0). Agua, cielo, música, sonidos, interfaz y el resto de los elementos se generan por código.

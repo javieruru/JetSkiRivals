@@ -16,7 +16,7 @@ namespace JetSkiRivals.UI
             if (!focus.gameObject.activeInHierarchy) return;
             t += Time.unscaledDeltaTime; float k = 1f - Mathf.Exp(-2.5f * Time.unscaledDeltaTime);
             float wantYaw = Mode == 3 ? 12f + Mathf.Sin(t * .32f) * 38f : Mode == 2 ? 168f + Mathf.Sin(t * .5f) * 14f : (Mode == 1 ? 38f : 28f) + Mathf.Sin(t * .16f) * (Mode == 1 ? 40f : 52f);
-            float wantDist = Mode == 0 ? 8.2f : Mode == 3 ? 3.4f : 7.6f, wantH = Mode == 0 ? 1.9f : Mode == 3 ? .2f : 1.7f, wantShift = Mode == 0 ? 2.5f : Mode == 3 ? .95f : 2.3f, wantLift = Mode == 3 ? .72f : .35f;
+            float wantDist = Mode == 0 ? 8.2f : Mode == 3 ? 4.1f : 7.6f, wantH = Mode == 0 ? 1.9f : Mode == 3 ? .5f : 1.7f, wantShift = Mode == 0 ? 2.5f : Mode == 3 ? .72f : 2.3f, wantLift = Mode == 3 ? .62f : .35f;
             yaw = Mathf.LerpAngle(yaw, wantYaw, k); dist = Mathf.Lerp(dist, wantDist, k); height = Mathf.Lerp(height, wantH, k); shift = Mathf.Lerp(shift, wantShift, k); lift = Mathf.Lerp(lift, wantLift, k);
             var c = focus.position + Vector3.up * lift; var pos = c + Quaternion.Euler(0, yaw, 0) * Vector3.forward * dist + Vector3.up * height;
             var rot = Quaternion.LookRotation(c - pos); var look = c - rot * Vector3.right * shift;   // desplaza el encuadre: la moto queda a la derecha del menú
